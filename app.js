@@ -256,8 +256,10 @@ function mergeImportedRows(rows) {
   saveState();
   const existing = new Set([
     ...ongoing.map(o => (o.po || "").toLowerCase()),
+    ...queue.map(q => (q.po || "").toLowerCase()),
     ...records.map(o => (o.po || "").toLowerCase()),
-  ]);
+    ...knownPos.map(p => (p || "").toLowerCase()),
+  ].filter(Boolean));
   let added = 0, skipped = 0;
   const addedList = [], skippedList = [];
   rows.forEach(r => {
@@ -495,6 +497,36 @@ function removeFromQueue(i) {
   toast("Removed from queue");
 }
 
+/** Ship from queue = physical ship complete → history, leave queue */
+function shipFromQueue(i) {
+  const item = queue[i];
+  if (!item) return;
+  if (!confirm(`Ship PO ${item.po} · ${item.qty} × ${item.partNo}?\nRecorded as done in history.`)) return;
+  saveState();
+  const shipped = {
+    id: item.id || uid(),
+    priority: !!item.priority,
+    orderDate: item.orderDate || "",
+    dueDate: item.dueDate || "",
+    designation: item.designation || "",
+    partNo: item.partNo || "",
+    po: item.po || "",
+    originalQty: item.originalQty || item.qty,
+    shippedQty: item.qty,
+    shippedOut: item.qty,
+    scrap: {},
+    completedAt: today(),
+    status: "shipped",
+  };
+  records.unshift(shipped);
+  rememberPo(item.po);
+  queue.splice(i, 1);
+  // If nothing left on ongoing for this PO, already gone; if partial remains, leave it
+  persist();
+  render();
+  toast(`Shipped PO ${item.po} · ${item.qty} pcs → history`);
+}
+
 /** Export entire queue — no BOL prompt — shipqueue+timestamp */
 async function exportShippingQueue() {
   if (!queue.length) return alert("Shipping queue is empty");
@@ -726,7 +758,7 @@ function render() {
     return JSON.stringify(q).toLowerCase().includes(search);
   });
   if (!qrows.length) {
-    qt.innerHTML = `<tr><td colspan="7" class="text-center text-slate-400 py-6">Empty</td></tr>`;
+    qt.innerHTML = `<tr><td colspan="8" class="text-center text-slate-400 py-6">Empty</td></tr>`;
   } else {
     qt.innerHTML = qrows.map(({ q, i }) => `<tr>
       <td>${q.dueDate || ""}</td>
@@ -734,6 +766,7 @@ function render() {
       <td>${q.partNo || ""}</td>
       <td class="font-semibold">${q.qty}</td>
       <td>${q.po || ""}</td>
+      <td><button class="btn-action btn-ship btn-trendy" onclick="shipFromQueue(${i})">Ship</button></td>
       <td><button class="btn-action btn-send btn-trendy" onclick="returnFromQueue(${i})">Return</button></td>
       <td><button class="btn-action btn-delete btn-trendy" onclick="removeFromQueue(${i})">Remove</button></td>
     </tr>`).join("");

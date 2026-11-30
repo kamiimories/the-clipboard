@@ -152,13 +152,13 @@
       <div class="px-5 py-4 border-b border-cream-200/80 flex flex-wrap justify-between gap-2 items-center">
         <div>
           <h2 class="font-display font-bold text-lg">Shipping Queue</h2>
-          <p class="text-xs text-slate-400">Stays until exported · Export writes shipqueue+timestamp to Dock</p>
+          <p class="text-xs text-slate-400">Ship = done → history · Return to ongoing · Export shipqueue+timestamp to Dock</p>
         </div>
         <button onclick="exportShippingQueue()" class="btn-trendy px-3 py-1.5 rounded-xl text-xs font-bold bg-sage-600 text-white">Export Shipping Queue</button>
       </div>
       <div class="overflow-x-auto px-3 pb-3">
         <table class="tracker-table">
-          <thead><tr><th>Due</th><th>Desig.</th><th>Part #</th><th>Qty</th><th>PO</th><th></th><th></th></tr></thead>
+          <thead><tr><th>Due</th><th>Desig.</th><th>Part #</th><th>Qty</th><th>PO</th><th></th><th></th><th></th></tr></thead>
           <tbody id="queueTable"></tbody>
         </table>
       </div>

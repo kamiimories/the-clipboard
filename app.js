@@ -422,6 +422,12 @@ function confirmShip() {
   toast(`Moved ${qty} to shipping queue`);
 }
 
+function onScrapTypeChange() {
+  const sel = document.getElementById("scrapType").value;
+  const custom = document.getElementById("scrapTypeCustom");
+  if (sel === "__custom") { custom.classList.remove("hidden"); custom.focus(); }
+  else { custom.classList.add("hidden"); custom.value = ""; }
+}
 function openScrap(i) {
   scrapIdx = i; scrapBuf = [];
   const o = ongoing[i];
@@ -440,7 +446,9 @@ function renderScrapBuf() {
 }
 function addScrapLine() {
   const qty = parseInt(document.getElementById("scrapQty").value, 10);
-  const type = document.getElementById("scrapType").value;
+  let type = document.getElementById("scrapType").value;
+  if (type === "__custom") type = (document.getElementById("scrapTypeCustom").value || "").trim();
+  if (!type) return alert("Enter a scrap type");
   if (!qty || qty <= 0) return;
   const o = ongoing[scrapIdx];
   const used = scrapBuf.reduce((a, x) => a + x.qty, 0);
@@ -604,18 +612,79 @@ function openRecords() {
     ...queue.map(q => q.po),
     ...records.map(r => r.po),
   ].filter(Boolean))];
-  let html = `<p class="text-xs text-slate-400 mb-2">${poSet.length} PO(s) on record · ${records.length} completed/checked</p>`;
+  let html = `<p class="text-xs text-slate-400 mb-2">${poSet.length} PO(s) known · ${records.length} in history</p>`;
+  html += `<p class="text-xs text-slate-500 mb-3">Restore adds that PO back to Ongoing. History row is kept.</p>`;
   html += `<div class="mb-4"><strong class="text-xs uppercase text-slate-400">Known POs</strong><div class="mt-1 flex flex-wrap gap-1">` +
     poSet.map(p => `<span class="px-2 py-0.5 rounded-lg bg-cream-100 text-xs font-semibold">${p}</span>`).join("") + `</div></div>`;
   if (records.length) {
-    html += `<table class="tracker-table"><thead><tr><th>When</th><th>PO</th><th>Part</th><th>Status</th><th>Qty</th></tr></thead><tbody>` +
-      records.map(r => `<tr><td>${r.completedAt || ""}</td><td>${r.po}</td><td>${r.partNo}</td><td>${r.status || ""}</td><td>${r.originalQty || ""}</td></tr>`).join("") +
+    html += `<table class="tracker-table"><thead><tr><th>When</th><th>PO</th><th>Part</th><th>Status</th><th>Qty</th><th></th></tr></thead><tbody>` +
+      records.map((r, i) => {
+        const active = ongoing.some(o => (o.po || "").toLowerCase() === (r.po || "").toLowerCase())
+          || queue.some(q => (q.po || "").toLowerCase() === (r.po || "").toLowerCase());
+        const btn = active
+          ? `<span class="text-[10px] text-slate-400">already active</span>`
+          : `<button class="btn-action btn-ship btn-trendy" onclick="restoreFromRecord(${i})">Restore</button>`;
+        return `<tr>
+          <td>${r.completedAt || ""}</td>
+          <td class="font-semibold">${r.po || ""}</td>
+          <td>${r.partNo || ""}</td>
+          <td>${r.status || ""}</td>
+          <td>${r.originalQty != null ? r.originalQty : (r.shippedQty || "")}</td>
+          <td>${btn}</td>
+        </tr>`;
+      }).join("") +
       `</tbody></table>`;
+  } else {
+    html += `<p class="text-slate-400 text-sm">No completed / shipped / checked history yet.</p>`;
   }
   body.innerHTML = html;
   document.getElementById("recordsModal").classList.remove("hidden");
 }
 function closeRecords() { document.getElementById("recordsModal").classList.add("hidden"); }
+
+/** Restore a history row onto Ongoing (history entry kept) */
+function restoreFromRecord(i) {
+  const r = records[i];
+  if (!r) return;
+  const po = (r.po || "").trim();
+  if (!po) return alert("This record has no PO");
+  if (ongoing.some(o => (o.po || "").toLowerCase() === po.toLowerCase())) {
+    return alert("That PO is already on Ongoing");
+  }
+  if (queue.some(q => (q.po || "").toLowerCase() === po.toLowerCase())) {
+    return alert("That PO is already in the Shipping Queue");
+  }
+  const hasScrap = r.scrap && Object.values(r.scrap).some(n => n > 0);
+  let keepScrap = false;
+  if (hasScrap) {
+    keepScrap = confirm(`Restore PO ${po} (${r.partNo || ""}) to Ongoing?\n\nOK = keep scrap counts\nCancel = restore with zero scrap`);
+    // Wait - Cancel would mean user cancelled the whole restore. Use a clearer two-step.
+  }
+  if (!confirm(`Restore PO ${po} (${r.partNo || ""}) · qty ${r.originalQty != null ? r.originalQty : (r.shippedQty || "?")} to Ongoing?`)) return;
+  if (hasScrap) {
+    keepScrap = confirm("Also restore previous scrap counts on this order?");
+  }
+  saveState();
+  const originalQty = r.originalQty != null ? r.originalQty : (r.shippedQty || r.qty || 1);
+  ongoing.push({
+    id: uid(),
+    priority: !!r.priority,
+    orderDate: r.orderDate || today(),
+    dueDate: r.dueDate || "",
+    designation: r.designation || "Wolfsteel",
+    partNo: r.partNo || "",
+    po,
+    originalQty,
+    shippedOut: 0,
+    scrap: (hasScrap && keepScrap) ? JSON.parse(JSON.stringify(r.scrap)) : {},
+    qc: false,
+  });
+  rememberPo(po);
+  persist();
+  render();
+  openRecords();
+  toast(`Restored PO ${po} to Ongoing`);
+}
 
 function openTodo() {
   const w = window.open("", "clipTodo", "width=480,height=760");

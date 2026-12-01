@@ -45,12 +45,15 @@
     <div class="glass-card w-full max-w-md rounded-3xl p-6 border border-lavender-200/70">
       <h3 id="scrapTitle" class="font-display font-extrabold text-xl mb-1">Scrap</h3>
       <p id="scrapSub" class="text-sm text-slate-500 mb-3"></p>
-      <div class="flex gap-2 mb-2">
+      <div class="flex flex-wrap gap-2 mb-2">
         <input id="scrapQty" type="number" min="1" value="1" class="w-20 px-3 py-2 rounded-xl border text-sm" />
-        <select id="scrapType" class="flex-1 px-3 py-2 rounded-xl border text-sm">
+        <select id="scrapType" class="flex-1 min-w-[120px] px-3 py-2 rounded-xl border text-sm" onchange="onScrapTypeChange()">
           <option>dmg on rcv</option><option>pinhole</option><option>line</option><option>steel</option>
           <option>thick</option><option>dent</option><option>crease</option><option>short</option>
+          <option>rust</option><option>fish scale</option><option>deformed</option>
+          <option value="__custom">Other (type…)</option>
         </select>
+        <input id="scrapTypeCustom" type="text" placeholder="Custom type" class="hidden flex-1 min-w-[120px] px-3 py-2 rounded-xl border text-sm" />
         <button onclick="addScrapLine()" class="btn-trendy px-3 py-2 rounded-xl text-sm font-bold bg-lavender-600 text-white">Add</button>
       </div>
       <div id="scrapLines" class="text-sm space-y-1 mb-3 min-h-[2rem]"></div>

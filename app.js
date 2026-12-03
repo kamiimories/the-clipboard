@@ -92,9 +92,20 @@ function rememberPo(po) {
   if (!k) return;
   if (!knownPos.some(x => x.toLowerCase() === k.toLowerCase())) knownPos.push(k);
 }
+/** Normalize part for matching (strip BK2GL suffix, spaces) */
+function normalizePart(part) {
+  return String(part || "")
+    .trim()
+    .replace(/-?BK2GL$/i, "")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+function normalizePo(po) {
+  return String(po || "").trim().replace(/\s+/g, "").toLowerCase();
+}
 /** Unique order line = PO + Part (same PO may have multiple parts) */
 function lineKey(po, part) {
-  return `${String(po || "").trim().toLowerCase()}||${String(part || "").trim().toLowerCase()}`;
+  return `${normalizePo(po)}||${normalizePart(part)}`;
 }
 
 function parseCsv(row) {
@@ -149,7 +160,7 @@ function parseOrdersCsv(text) {
   for (let i = 1; i < lines.length; i++) {
     if (!lines[i].trim()) continue;
     const v = parseCsv(lines[i]);
-    const partNo = (iPart >= 0 ? v[iPart] : v[4] || v[3] || "").trim();
+    let partNo = (iPart >= 0 ? v[iPart] : v[4] || v[3] || "").trim().replace(/-?BK2GL$/i, "").replace(/-+$/g, "");
     const po = (iPo >= 0 ? v[iPo] : v[6] || v[5] || "").trim();
     if (!partNo && !po) continue;
     const qty = parseInt(iQty >= 0 ? v[iQty] : v[5] || v[2], 10) || 1;
@@ -159,7 +170,7 @@ function parseOrdersCsv(text) {
       priority,
       orderDate: normDate(iOrder >= 0 ? v[iOrder] : v[1] || v[0]),
       dueDate: normDate(iDue >= 0 ? v[iDue] : v[2] || v[1]),
-      designation: (iDes >= 0 ? v[iDes] : v[3] || "Wolfsteel").replace(/steel/i, m => m[0] === "W" || m[0] === "w" ? (v[iDes] || "Wolfsteel").includes("olf") || /wolf/i.test(v[iDes] || "") ? "Wolfsteel" : (iDes >= 0 ? v[iDes] : "Wolfsteel") : (iDes >= 0 ? v[iDes] : "Wolfsteel")),
+      designation: iDes >= 0 ? (v[iDes] || "Wolfsteel") : (v[3] || "Wolfsteel"),
       partNo,
       qty,
       po,
@@ -260,21 +271,35 @@ function activeLineKeys() {
   return new Set([
     ...ongoing.map(o => lineKey(o.po, o.partNo)),
     ...queue.map(q => lineKey(q.po, q.partNo)),
-  ].filter(k => k !== "||"));
+    ...records.map(r => lineKey(r.po, r.partNo)),
+  ].filter(k => k && k !== "||"));
 }
 
-/** mode "add" | "sync" — unique key is PO+Part */
+/** mode "add" | "sync" — unique key is normalized PO+Part; skips history too */
 function mergeImportedRows(rows, mode = "add") {
   saveState();
   const keys = activeLineKeys();
+  const historyKeys = new Set(records.map(r => lineKey(r.po, r.partNo)).filter(k => k && k !== "||"));
+  const queueKeys = new Set(queue.map(q => lineKey(q.po, q.partNo)).filter(k => k && k !== "||"));
   let added = 0, updated = 0, skipped = 0;
   const addedList = [], updatedList = [], skippedList = [];
+  const seenInFile = new Set();
+
   rows.forEach(r => {
     const po = (r.po || "").trim();
-    const partNo = (r.partNo || "").trim();
+    let partNo = (r.partNo || "").trim().replace(/-?BK2GL$/i, "").replace(/-+$/g, "");
     if (!po || !partNo) return;
     rememberPo(po);
     const key = lineKey(po, partNo);
+
+    // Duplicate rows inside the same CSV
+    if (seenInFile.has(key)) {
+      skipped++;
+      skippedList.push(po + "/" + partNo + " (dup in file)");
+      return;
+    }
+    seenInFile.add(key);
+
     const match = ongoing.find(o => lineKey(o.po, o.partNo) === key);
     if (match) {
       if (mode === "sync") {
@@ -296,22 +321,43 @@ function mergeImportedRows(rows, mode = "add") {
       }
       return;
     }
-    if (keys.has(key)) {
+
+    if (queueKeys.has(key)) {
       skipped++; skippedList.push(po + "/" + partNo + " (in queue)");
       return;
     }
+
+    // Already completed / checked / shipped — do not re-add
+    if (historyKeys.has(key) || keys.has(key)) {
+      skipped++; skippedList.push(po + "/" + partNo + " (history)");
+      return;
+    }
+
     ongoing.push({
-      id: uid(), priority: !!r.priority, orderDate: r.orderDate || today(), dueDate: r.dueDate || "",
-      designation: r.designation || "Wolfsteel", partNo, po, originalQty: r.qty, shippedOut: 0,
-      scrap: {}, qc: false, cleaned: false,
+      id: uid(),
+      priority: !!r.priority,
+      orderDate: r.orderDate || today(),
+      dueDate: r.dueDate || "",
+      designation: r.designation || "Wolfsteel",
+      partNo,
+      po,
+      originalQty: r.qty,
+      shippedOut: 0,
+      scrap: {},
+      qc: false,
+      cleaned: false,
     });
-    keys.add(key); added++; addedList.push(r.qty + "× " + partNo + " · " + po);
+    keys.add(key);
+    added++;
+    addedList.push(r.qty + "× " + partNo + " · " + po);
   });
-  persist(); render();
+
+  persist();
+  render();
   let msg = mode === "sync" ? ("Sync: +" + added + " new · " + updated + " updated") : ("Added " + added);
   if (addedList.length) msg += "\n" + addedList.slice(0, 8).join("\n") + (addedList.length > 8 ? "\n…" : "");
   if (updatedList.length) msg += "\nUpdated:\n" + updatedList.slice(0, 8).join("\n");
-  if (skipped) msg += "\nSkipped " + skipped + (skippedList.length ? ": " + skippedList.slice(0, 6).join(", ") : "");
+  if (skipped) msg += "\nSkipped " + skipped + (skippedList.length ? ": " + skippedList.slice(0, 8).join(", ") : "");
   toast(msg);
 }
 

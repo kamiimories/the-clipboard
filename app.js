@@ -4,6 +4,8 @@ let ongoing = JSON.parse(localStorage.getItem("clip_ongoing") || "[]");
 let queue = JSON.parse(localStorage.getItem("clip_queue") || "[]");
 /** Completed / checked orders kept for records (not on active list) */
 let records = JSON.parse(localStorage.getItem("clip_records") || "[]");
+/** Flat scrap history for lookup / CSV (not wiped when order leaves ongoing) */
+let scrapLedger = JSON.parse(localStorage.getItem("clip_scrap_ledger") || "[]");
 /** All POs ever seen */
 let knownPos = JSON.parse(localStorage.getItem("clip_known_pos") || "[]");
 let undoStack = [];
@@ -26,6 +28,38 @@ function toast(m) {
   clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 4500);
 }
 function uid() { return "id_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8); }
+function openSuiteApp(which) {
+  const key = which === "bruno" ? "suite_url_bruno" : which === "dock" ? "suite_url_dock" : "suite_url_clip";
+  let url = localStorage.getItem(key) || "";
+  if (!url) {
+    url = prompt(
+      which === "bruno" ? "Paste Bruno's List URL (GitHub Pages link):"
+      : which === "dock" ? "Paste Shipping Dock URL:"
+      : "Paste Clipboard URL:",
+      ""
+    );
+    if (!url) return;
+    localStorage.setItem(key, url.trim());
+  }
+  window.open(url, "_blank");
+}
+function setSuiteLinks() {
+  const b = prompt("Bruno's List URL:", localStorage.getItem("suite_url_bruno") || "");
+  if (b !== null) localStorage.setItem("suite_url_bruno", b.trim());
+  const d = prompt("Shipping Dock URL:", localStorage.getItem("suite_url_dock") || "");
+  if (d !== null) localStorage.setItem("suite_url_dock", d.trim());
+  toast("Suite links saved");
+}
+function unloadClipboard() {
+  if (!confirm("Unload Clipboard?\n\nClears Ongoing + Shipping Queue.\nRecords and scrap ledger are kept.\nThis can be undone once.")) return;
+  saveState();
+  ongoing = [];
+  queue = [];
+  persist();
+  render();
+  toast("Clipboard unloaded (history kept)");
+}
+function scrollTop() { window.scrollTo({ top: 0, behavior: "smooth" }); }
 function openIdb() {
   return new Promise((res, rej) => {
     const r = indexedDB.open(IDB, 1);
@@ -57,9 +91,10 @@ function persist() {
   localStorage.setItem("clip_queue", JSON.stringify(queue));
   localStorage.setItem("clip_records", JSON.stringify(records));
   localStorage.setItem("clip_known_pos", JSON.stringify(knownPos));
+  localStorage.setItem("clip_scrap_ledger", JSON.stringify(scrapLedger));
 }
 function saveState() {
-  undoStack.push(JSON.stringify({ ongoing, queue, records, knownPos }));
+  undoStack.push(JSON.stringify({ ongoing, queue, records, knownPos, scrapLedger }));
   if (undoStack.length > 50) undoStack.shift();
   updateUndo();
 }
@@ -70,6 +105,7 @@ function undo() {
   queue = p.queue || [];
   records = p.records || records;
   knownPos = p.knownPos || knownPos;
+  scrapLedger = p.scrapLedger || scrapLedger;
   persist(); updateUndo(); render(); toast("Undone");
 }
 function updateUndo() {
@@ -176,11 +212,12 @@ function parseOrdersCsv(text) {
       po,
     });
   }
-  // clean designation
   rows.forEach(r => {
     const d = (r.designation || "").trim();
-    if (/nac/i.test(d)) r.designation = "NAC";
-    else r.designation = "Wolfsteel";
+    if (!d) r.designation = "Wolfsteel";
+    else if (/^nac$/i.test(d)) r.designation = "NAC";
+    else if (/wolf/i.test(d)) r.designation = "Wolfsteel";
+    else r.designation = d; // custom designations pass through
   });
   return rows;
 }
@@ -496,6 +533,7 @@ function confirmShip() {
   const rem = remaining(o);
   if (!qty || qty <= 0 || qty > rem) return alert("Invalid qty");
   saveState();
+  const scrapCopy = JSON.parse(JSON.stringify(o.scrap || {}));
   queue.push({
     id: o.id,
     dueDate: o.dueDate,
@@ -506,9 +544,11 @@ function confirmShip() {
     originalQty: o.originalQty,
     orderDate: o.orderDate,
     priority: o.priority,
+    scrap: scrapCopy,
+    cleaned: !!o.cleaned,
   });
   o.shippedOut = (o.shippedOut || 0) + qty;
-  // Keep on ongoing until remaining is 0
+  // Keep on ongoing until remaining is 0 — scrap stays on queue payload so return can restore it
   if (remaining(o) <= 0) ongoing.splice(shipIdx, 1);
   closeShip();
   persist(); render();
@@ -550,11 +590,18 @@ function addScrapLine() {
   renderScrapBuf();
 }
 function applyScrap() {
-  if (scrapIdx == null || !scrapBuf.length) return;
-  saveState();
+  if (scrapIdx == null || !scrapBuf.length) return alert("Add scrap lines first");
   const o = ongoing[scrapIdx];
+  if (!o) return;
+  saveState();
   if (!o.scrap) o.scrap = {};
-  scrapBuf.forEach(({ type, qty }) => { o.scrap[type] = (o.scrap[type] || 0) + qty; });
+  scrapBuf.forEach(({ type, qty }) => {
+    o.scrap[type] = (o.scrap[type] || 0) + qty;
+    scrapLedger.unshift({
+      id: uid(), date: today(), po: o.po || "", partNo: o.partNo || "",
+      designation: o.designation || "", type, qty,
+    });
+  });
   closeScrap();
   if (remaining(o) <= 0) {
     records.unshift({ ...JSON.parse(JSON.stringify(o)), completedAt: today(), status: "scrapped-out" });
@@ -567,10 +614,23 @@ function applyScrap() {
 function returnFromQueue(i) {
   saveState();
   const item = queue[i];
-  let o = ongoing.find(x => x.id === item.id || (x.po || "").toLowerCase() === (item.po || "").toLowerCase());
+  const key = lineKey(item.po, item.partNo);
+  let o = ongoing.find(x => x.id === item.id || lineKey(x.po, x.partNo) === key);
+  const scrapFromQueue = item.scrap && typeof item.scrap === "object" ? JSON.parse(JSON.stringify(item.scrap)) : {};
   if (o) {
     o.shippedOut = Math.max(0, (o.shippedOut || 0) - item.qty);
+    // Merge scrap from queue if ongoing lost it (e.g. fully moved off list earlier)
+    if (Object.keys(scrapFromQueue).length) {
+      o.scrap = o.scrap || {};
+      Object.entries(scrapFromQueue).forEach(([ty, n]) => {
+        // Prefer higher known scrap for type (do not double-count if already present equal)
+        if (!o.scrap[ty] || o.scrap[ty] < n) o.scrap[ty] = n;
+      });
+    }
   } else {
+    // Fully left ongoing when queued — restore with scrap carried on queue item
+    const orig = item.originalQty || item.qty;
+    const scrapTot = Object.values(scrapFromQueue).reduce((s, n) => s + (n || 0), 0);
     ongoing.push({
       id: item.id || uid(),
       priority: !!item.priority,
@@ -579,15 +639,16 @@ function returnFromQueue(i) {
       designation: item.designation,
       partNo: item.partNo,
       po: item.po,
-      originalQty: item.originalQty || item.qty,
-      shippedOut: 0,
-      scrap: {},
+      originalQty: orig,
+      shippedOut: Math.max(0, orig - item.qty - scrapTot),
+      scrap: scrapFromQueue,
       qc: false,
+      cleaned: !!item.cleaned,
     });
   }
   queue.splice(i, 1);
   persist(); render();
-  toast("Returned to ongoing");
+  toast("Returned to ongoing (scrap preserved)");
 }
 
 function removeFromQueue(i) {
@@ -615,7 +676,7 @@ function shipFromQueue(i) {
     originalQty: item.originalQty || item.qty,
     shippedQty: item.qty,
     shippedOut: item.qty,
-    scrap: {},
+    scrap: item.scrap ? JSON.parse(JSON.stringify(item.scrap)) : {},
     completedAt: today(),
     status: "shipped",
   };
@@ -635,8 +696,14 @@ async function exportShippingQueue() {
   saveState();
   const name = `shipqueue${stamp()}.csv`;
   // New format + designation/qty from queue
-  let csv = "Priority,Order Date,Due Date,Designation,Part Number,QTY,PO\n";
+  let csv = "Priority,Order Date,Due Date,Designation,Part Number,QTY,PO,OriginalQty,ScrapTotal,ScrapDetail,RemainingOnOrder\n";
   queue.forEach(q => {
+    const scrap = q.scrap || {};
+    const scrapTot = Object.values(scrap).reduce((s, n) => s + (n || 0), 0);
+    const scrapDetail = Object.entries(scrap).filter(([, n]) => n).map(([t, n]) => t + ":" + n).join(";");
+    const orig = q.originalQty != null ? q.originalQty : q.qty;
+    // Remaining on the whole order after this queue line (approx if partials)
+    const remOrder = Math.max(0, (orig || 0) - scrapTot - (q.qty || 0));
     csv += [
       q.priority ? "True" : "False",
       q.orderDate || "",
@@ -645,6 +712,10 @@ async function exportShippingQueue() {
       `"${q.partNo || ""}"`,
       q.qty,
       `"${q.po || ""}"`,
+      orig,
+      scrapTot,
+      `"${scrapDetail}"`,
+      remOrder,
     ].join(",") + "\n";
   });
   const fh = await dockDir.getFileHandle(name, { create: true });
@@ -697,28 +768,156 @@ function weekSortKey(dateStr) {
   return `${mon.getFullYear()}-${p(mon.getMonth() + 1)}-${p(mon.getDate())}`;
 }
 
+let calCursor = null; // YYYY-MM-01
 function openCalendar() {
-  const counts = {};
-  ongoing.forEach(o => {
-    if (!o.dueDate || remaining(o) <= 0) return;
-    counts[o.dueDate] = (counts[o.dueDate] || 0) + 1;
-  });
-  const dates = Object.keys(counts).sort();
-  const body = document.getElementById("calendarBody");
-  if (!dates.length) body.innerHTML = `<p class="text-slate-400">No open due dates</p>`;
-  else {
-    body.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">` + dates.map(d => {
-      const list = ongoing.filter(o => o.dueDate === d && remaining(o) > 0)
-        .map(o => `${remaining(o)} ${o.partNo} ${o.designation} ${o.po}`).join("<br>");
-      return `<button class="text-left p-3 rounded-xl border bg-white" onclick="this.querySelector('.dl').classList.toggle('hidden')">
-        <div class="font-bold">${d} · ${getDayOfWeek(d)} · ${counts[d]}</div>
-        <div class="dl hidden text-xs mt-1 text-slate-600">${list}</div>
-      </button>`;
-    }).join("") + `</div>`;
+  if (!calCursor) {
+    const t = today();
+    calCursor = t.slice(0, 8) + "01";
   }
+  renderCalendar();
   document.getElementById("calendarModal").classList.remove("hidden");
 }
 function closeCalendar() { document.getElementById("calendarModal").classList.add("hidden"); }
+function calShift(months) {
+  const d = new Date(calCursor + "T00:00:00");
+  d.setMonth(d.getMonth() + months);
+  const p = n => String(n).padStart(2, "0");
+  calCursor = `${d.getFullYear()}-${p(d.getMonth() + 1)}-01`;
+  renderCalendar();
+}
+function renderCalendar() {
+  const body = document.getElementById("calendarBody");
+  if (!body) return;
+  const start = new Date(calCursor + "T00:00:00");
+  const year = start.getFullYear(), month = start.getMonth();
+  const firstDow = (start.getDay() + 6) % 7; // Mon=0
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const byDate = {};
+  ongoing.forEach(o => {
+    if (!o.dueDate || remaining(o) <= 0) return;
+    if (!byDate[o.dueDate]) byDate[o.dueDate] = [];
+    byDate[o.dueDate].push(o);
+  });
+  const monthName = start.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  let html = `<div class="flex items-center justify-between mb-3 gap-2">
+    <button type="button" class="btn-trendy px-3 py-1 rounded-xl text-xs font-bold bg-white border" onclick="calShift(-1)">‹ Prev</button>
+    <div class="font-display font-bold">${monthName}</div>
+    <button type="button" class="btn-trendy px-3 py-1 rounded-xl text-xs font-bold bg-white border" onclick="calShift(1)">Next ›</button>
+  </div>
+  <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-slate-400 mb-1">
+    <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
+  </div>
+  <div class="grid grid-cols-7 gap-1">`;
+  for (let i = 0; i < firstDow; i++) html += `<div class="min-h-[64px] rounded-lg bg-transparent"></div>`;
+  const p = n => String(n).padStart(2, "0");
+  const t = today();
+  for (let day = 1; day <= daysInMonth; day++) {
+    const ds = `${year}-${p(month + 1)}-${p(day)}`;
+    const list = byDate[ds] || [];
+    const isToday = ds === t;
+    const border = isToday ? "border-lavender-500 ring-1 ring-lavender-300" : "border-cream-200";
+    const items = list.map(o => `<div class="truncate text-[10px] leading-tight">${remaining(o)} ${o.partNo || ""}</div>`).join("");
+    html += `<button type="button" class="min-h-[64px] text-left p-1 rounded-lg border ${border} bg-white hover:bg-cream-50 ${list.length ? "bg-sage-50/50" : ""}" onclick="showCalDay('${ds}')">
+      <div class="text-[11px] font-bold text-slate-600">${day}${list.length ? ` · ${list.length}` : ""}</div>
+      ${items}
+    </button>`;
+  }
+  html += `</div><div id="calDayDetail" class="mt-3 text-sm text-slate-600"></div>`;
+  body.innerHTML = html;
+}
+function showCalDay(ds) {
+  const el = document.getElementById("calDayDetail");
+  if (!el) return;
+  const list = ongoing.filter(o => o.dueDate === ds && remaining(o) > 0);
+  if (!list.length) { el.innerHTML = `<p class="text-slate-400">No open orders on ${ds}</p>`; return; }
+  el.innerHTML = `<div class="font-bold mb-1">${ds} · ${getDayOfWeek(ds)}</div>` +
+    list.map(o => `<div class="py-1 border-b border-cream-100">${remaining(o)} / ${o.originalQty} · ${o.partNo} · ${o.designation} · ${o.po} · scrap ${scrapTotal(o)}</div>`).join("");
+}
+
+function openScrapLedger() {
+  const body = document.getElementById("scrapLedgerBody");
+  if (!body) return;
+  const q = (document.getElementById("scrapLedgerSearch")?.value || "").toLowerCase();
+  let rows = scrapLedger.slice();
+  if (q) rows = rows.filter(r => JSON.stringify(r).toLowerCase().includes(q));
+  if (!rows.length) {
+    body.innerHTML = `<p class="text-slate-400 text-sm py-6 text-center">No scrap entries yet</p>`;
+  } else {
+    body.innerHTML = `<table class="tracker-table text-sm"><thead><tr>
+      <th>Date</th><th>PO</th><th>Part</th><th>Type</th><th>Qty</th><th></th>
+    </tr></thead><tbody>` + rows.map((r) => {
+      const i = scrapLedger.indexOf(r);
+      return `<tr>
+        <td><input type="date" class="px-1 py-0.5 rounded border text-xs" value="${r.date || ""}" onchange="editScrapLedger(${i},'date',this.value)" /></td>
+        <td><input type="text" class="px-1 py-0.5 rounded border text-xs w-28" value="${String(r.po||"").replace(/"/g,"&quot;")}" onchange="editScrapLedger(${i},'po',this.value)" /></td>
+        <td><input type="text" class="px-1 py-0.5 rounded border text-xs w-28" value="${String(r.partNo||"").replace(/"/g,"&quot;")}" onchange="editScrapLedger(${i},'partNo',this.value)" /></td>
+        <td><input type="text" class="px-1 py-0.5 rounded border text-xs w-24" value="${String(r.type||"").replace(/"/g,"&quot;")}" onchange="editScrapLedger(${i},'type',this.value)" /></td>
+        <td><input type="number" class="px-1 py-0.5 rounded border text-xs w-16" value="${r.qty||0}" onchange="editScrapLedger(${i},'qty',this.value)" /></td>
+        <td><button class="btn-action btn-delete btn-trendy" onclick="deleteScrapLedger(${i})">Del</button></td>
+      </tr>`;
+    }).join("") + `</tbody></table>`;
+  }
+  document.getElementById("scrapLedgerModal").classList.remove("hidden");
+}
+function closeScrapLedger() { document.getElementById("scrapLedgerModal").classList.add("hidden"); }
+function editScrapLedger(i, field, value) {
+  if (!scrapLedger[i]) return;
+  saveState();
+  if (field === "qty") scrapLedger[i].qty = parseInt(value, 10) || 0;
+  else scrapLedger[i][field] = value;
+  persist();
+}
+function deleteScrapLedger(i) {
+  if (!confirm("Delete this scrap ledger row?")) return;
+  saveState();
+  scrapLedger.splice(i, 1);
+  persist();
+  openScrapLedger();
+}
+function exportScrapCsv() {
+  let csv = "Date,PO,Part Number,Designation,Type,Qty\\n";
+  scrapLedger.forEach(r => {
+    csv += [r.date||"", `"${r.po||""}"`, `"${r.partNo||""}"`, `"${r.designation||""}"`, `"${r.type||""}"`, r.qty||0].join(",") + "\\n";
+  });
+  const blob = new Blob(["\\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `scrap_ledger_${stamp()}.csv`;
+  a.click();
+  toast("Scrap CSV downloaded");
+}
+function importScrapCsv() {
+  const input = document.getElementById("scrapCsvPicker");
+  input.value = "";
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    let text = await file.text();
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    const lines = text.trim().split(/\\r?\\n/);
+    if (lines.length < 2) return toast("Empty scrap CSV");
+    saveState();
+    let n = 0;
+    for (let i = 1; i < lines.length; i++) {
+      if (!lines[i].trim()) continue;
+      const v = parseCsv(lines[i]);
+      // Date,PO,Part,Desig,Type,Qty  or flexible
+      const date = normDate(v[0] || today());
+      const po = (v[1] || "").trim();
+      const partNo = (v[2] || "").trim();
+      const designation = (v[3] || "").trim();
+      const type = (v[4] || "").trim();
+      const qty = parseInt(v[5], 10) || 0;
+      if (!po || !type || !qty) continue;
+      scrapLedger.unshift({ id: uid(), date, po, partNo, designation, type, qty });
+      n++;
+    }
+    persist();
+    openScrapLedger();
+    toast("Imported " + n + " scrap rows");
+  };
+  input.click();
+}
 
 function openRecords() {
   const body = document.getElementById("recordsBody");
@@ -820,7 +1019,7 @@ function openTodo() {
   .strike{border:0;border-radius:8px;padding:6px 8px;font-weight:700;font-size:11px;cursor:pointer;background:#3f3f50;color:#e2e0ea}
   .clean{font-size:10px;color:#99f6e4;margin-left:4px}
   </style></head><body>
-  <h1>To-Do</h1>
+  <h1>To-Do <span id="todoTotal" style="font-size:14px;color:#a8a6b8;font-weight:600"></span></h1>
   <p class="hint">Sort by due · group by week · drag sets manual order · QC hides from list</p>
   <div class="toolbar">
     <button id="btnDue" class="on" onclick="setMode('due')">Sort by due</button>
@@ -873,6 +1072,9 @@ function openTodo() {
   }
   function render(){
     var data=sorted(), list=document.getElementById("list");
+    var tot = data.reduce(function(s,o){ return s + (o.rem!=null?o.rem:(o.qty||0)); }, 0);
+    var tt = document.getElementById("todoTotal");
+    if (tt) tt.textContent = data.length ? ("· " + tot + " pcs · " + data.length + " lines") : "";
     if(!data.length){ list.innerHTML='<p style="color:#6e6c7e">No open items</p>'; return; }
     if(mode==='week'){
       var groups={}, order=[];
@@ -965,32 +1167,32 @@ function render() {
   });
   function rowHtml({ o, i }) {
     const rem = remaining(o);
+    const st = scrapTotal(o);
     const chips = Object.entries(o.scrap || {}).filter(([, n]) => n)
-      .map(([ty, n]) => `<span class="scrap-chip">${ty} ${n}</span>`).join(" ") || "—";
+      .map(([ty, n]) => `<span class="scrap-chip">${ty} ${n}</span>`).join(" ") || (st ? st : "—");
     const overdue = o.dueDate && o.dueDate < t && rem > 0;
+    const pdf = hasPdf(o.partNo)
+      ? `<button class="btn-action btn-trendy text-teal-700 text-[10px] px-1.5" onclick="openPDF('${String(o.partNo).replace(/'/g, "\\'")}')">PDF</button>`
+      : "";
     return `<tr class="${o.priority ? "priority-row" : ""} ${overdue ? "overdue-row" : ""}">
         <td><button class="btn-action btn-prio btn-trendy" onclick="prioritize(${i})">${o.priority ? "★" : "☆"}</button></td>
         <td><input type="checkbox" ${o.qc ? "checked" : ""} onchange="toggleQc(${i})" title="QC" /></td>
         <td><input type="checkbox" ${o.cleaned ? "checked" : ""} onchange="toggleCleaned(${i})" title="Cleaned" /></td>
-        <td><input type="date" class="px-1 py-0.5 rounded-lg border text-xs w-32" value="${o.dueDate || ""}" onchange="updateOngoingField(${i},'dueDate',this.value)" /> <span class="text-[10px] text-slate-400">${getDayOfWeek(o.dueDate)}</span></td>
-        <td class="font-semibold whitespace-nowrap">${rem}<span class="text-slate-400 text-xs"> / </span><input type="number" min="0" class="w-16 px-1 py-0.5 rounded-lg border text-xs" value="${o.originalQty || 0}" onchange="updateOngoingField(${i},'originalQty',this.value)" title="Original total qty" /></td>
-        <td><input type="text" class="px-1 py-0.5 rounded-lg border text-xs w-28" value="${String(o.partNo || "").replace(/"/g, "&quot;")}" onchange="updateOngoingField(${i},'partNo',this.value)" /></td>
-        <td>
-          <select class="px-1 py-0.5 rounded-lg border text-xs" onchange="updateOngoingField(${i},'designation',this.value)">
-            <option ${o.designation === "Wolfsteel" ? "selected" : ""}>Wolfsteel</option>
-            <option ${o.designation === "NAC" ? "selected" : ""}>NAC</option>
-          </select>
+        <td><input type="date" class="px-1 py-0.5 rounded-lg border text-xs w-28" value="${o.dueDate || ""}" onchange="updateOngoingField(${i},'dueDate',this.value)" /></td>
+        <td class="font-semibold whitespace-nowrap text-xs">${rem}<span class="text-slate-400">/${o.originalQty||0}</span></td>
+        <td class="whitespace-nowrap"><span class="text-xs font-medium">${o.partNo || ""}</span> ${pdf}</td>
+        <td><input type="text" class="px-1 py-0.5 rounded border text-xs w-20" value="${String(o.designation||"").replace(/"/g,"&quot;")}" onchange="updateOngoingField(${i},'designation',this.value)" /></td>
+        <td><input type="text" class="px-1 py-0.5 rounded border text-xs w-24 font-semibold" value="${String(o.po||"").replace(/"/g,"&quot;")}" onchange="updateOngoingField(${i},'po',this.value)" /></td>
+        <td class="text-[10px] max-w-[120px]">${chips}</td>
+        <td class="whitespace-nowrap">
+          <button class="btn-action btn-ship btn-trendy text-[10px]" onclick="openShip(${i})" ${rem <= 0 ? "disabled" : ""}>Queue</button>
+          <button class="btn-action btn-scrap btn-trendy text-[10px]" onclick="openScrap(${i})" ${rem <= 0 ? "disabled" : ""}>Scrap</button>
+          <button class="btn-action btn-trendy bg-slate-100 text-slate-700 text-[10px]" onclick="checkDone(${i})">✓</button>
         </td>
-        <td><input type="text" class="px-1 py-0.5 rounded-lg border text-xs w-28 font-semibold" value="${String(o.po || "").replace(/"/g, "&quot;")}" onchange="updateOngoingField(${i},'po',this.value)" /></td>
-        <td class="text-xs">${chips}</td>
-        <td><button class="btn-action btn-ship btn-trendy" onclick="openShip(${i})" ${rem <= 0 ? "disabled" : ""}>To Queue</button></td>
-        <td><button class="btn-action btn-scrap btn-trendy" onclick="openScrap(${i})" ${rem <= 0 ? "disabled" : ""}>Scrap</button></td>
-        <td><button class="btn-action btn-trendy bg-slate-100 text-slate-700" onclick="checkDone(${i})">Check</button></td>
-        <td>${hasPdf(o.partNo) ? `<button class="btn-action btn-trendy text-teal-700" onclick="openPDF('${String(o.partNo).replace(/'/g, "\\'")}')">PDF</button>` : ""}</td>
       </tr>`;
   }
   if (!rows.length) {
-    tb.innerHTML = `<tr><td colspan="13" class="text-center text-slate-400 py-8">No orders — Add New Orders to import CSV</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="10" class="text-center text-slate-400 py-8">No orders — Add New Orders to import CSV</td></tr>`;
   } else if (groupByWeek) {
     const groups = new Map();
     rows.forEach(item => {
@@ -1000,7 +1202,7 @@ function render() {
     });
     const ordered = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
     tb.innerHTML = ordered.map(([, g]) => {
-      const head = `<tr class="bg-cream-100/80"><td colspan="13" class="py-2 px-2 text-xs font-extrabold uppercase tracking-wide text-slate-600">${g.label} · ${g.items.length} order${g.items.length === 1 ? "" : "s"}</td></tr>`;
+      const head = `<tr class="bg-cream-100/80"><td colspan="10" class="py-2 px-2 text-xs font-extrabold uppercase tracking-wide text-slate-600">${g.label} · ${g.items.length} order${g.items.length === 1 ? "" : "s"}</td></tr>`;
       return head + g.items.map(rowHtml).join("");
     }).join("");
   } else {

@@ -84,7 +84,7 @@
   </div>
 
   <div id="calendarModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-    <div class="glass-card w-full max-w-3xl rounded-3xl p-6 border border-lavender-200/70 max-h-[90vh] overflow-auto">
+    <div class="glass-card w-full max-w-5xl rounded-3xl p-6 border border-lavender-200/70 max-h-[92vh] overflow-auto">
       <div class="flex justify-between items-center mb-3">
         <h3 class="font-display font-extrabold text-xl">Due calendar</h3>
         <button onclick="closeCalendar()" class="text-slate-400 text-xl">&times;</button>
@@ -124,6 +124,11 @@
         <button onclick="setDockFolder()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-sage-100 text-sage-700 border">Dock Folder</button>
         <button onclick="setPdfFolder()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">PDF Folder</button>
         <button onclick="openTodo()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">To-Do</button>
+        <button onclick="openScrapLedger()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">Scrap Log</button>
+        <button onclick="unloadClipboard()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">Unload</button>
+        <button onclick="openSuiteApp('bruno')" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Bruno's List</button>
+        <button onclick="openSuiteApp('dock')" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Dock</button>
+        <button onclick="setSuiteLinks()" class="btn-trendy px-2 py-2 rounded-xl text-xs font-bold bg-white border text-slate-400" title="Set app URLs">⚙</button>
         <button onclick="openCalendar()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Calendar</button>
         <button onclick="openRecords()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Records</button>
         <button onclick="downloadOngoingCsv()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Export CSV</button>
@@ -156,7 +161,7 @@
       </div>
       <div class="overflow-x-auto px-3 pb-3">
         <table class="tracker-table">
-          <thead><tr><th>Pri</th><th>QC</th><th>Cleaned</th><th>Due</th><th>Qty</th><th>Part #</th><th>Desig.</th><th>PO</th><th>Scrap</th><th></th><th></th><th></th><th></th></tr></thead>
+          <thead><tr><th>Pri</th><th>QC</th><th>Cln</th><th>Due</th><th>Qty</th><th>Part #</th><th>Desig.</th><th>PO</th><th>Scrap</th><th>Actions</th></tr></thead>
           <tbody id="ongoingTable"></tbody>
         </table>
       </div>
@@ -178,6 +183,25 @@
       </div>
     </section>
   </main>
+    <div id="scrapLedgerModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+    <div class="glass-card w-full max-w-4xl rounded-3xl p-6 border border-lavender-200/70 max-h-[90vh] overflow-auto">
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+        <div>
+          <h3 class="font-display font-extrabold text-xl">Scrap ledger</h3>
+          <p class="text-xs text-slate-500">Lookup / edit all scrap by PO · export CSV</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="exportScrapCsv()" class="btn-trendy px-3 py-1.5 rounded-xl text-xs font-bold bg-sage-600 text-white">Export CSV</button>
+          <button onclick="importScrapCsv()" class="btn-trendy px-3 py-1.5 rounded-xl text-xs font-bold bg-white border">Import CSV</button>
+          <button onclick="closeScrapLedger()" class="btn-trendy px-3 py-1.5 rounded-xl text-xs font-bold bg-white border">Close</button>
+        </div>
+      </div>
+      <input id="scrapLedgerSearch" type="search" placeholder="Search PO / part / type…" oninput="openScrapLedger()" class="w-full px-3 py-2 rounded-xl border text-sm mb-3" />
+      <div id="scrapLedgerBody"></div>
+    </div>
+  </div>
+  <input type="file" id="scrapCsvPicker" accept=".csv,text/csv,text/plain" class="hidden" />
+  <button type="button" onclick="scrollTop()" class="fixed bottom-5 right-5 z-40 btn-trendy px-3 py-2 rounded-full text-xs font-bold bg-lavender-600 text-white shadow-lg">↑ Top</button>
   <script src="app.js"></script>
 </body>
 </html>

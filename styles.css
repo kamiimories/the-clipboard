@@ -60,3 +60,41 @@ html.dark .tracker-table td { background: rgba(30,30,42,0.85); border-color: rgb
 .overdue-row td { background: rgba(254, 226, 226, 0.55) !important; }
 .qc-done { opacity: 0.55; text-decoration: line-through; }
 .scrap-chip { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: #ffe4e6; color: #9f1239; margin: 1px; }
+
+/* Overflow menu */
+.menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #334155;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.menu-item:hover { background: #f5f3ff; color: #5b4bb7; }
+.menu-item:disabled { opacity: 0.45; cursor: default; }
+
+/* PDF chip on ongoing */
+.btn-pdf {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: linear-gradient(135deg, #0f766e, #0d9488);
+  color: #ecfdf5 !important;
+  border: 1px solid #14b8a6;
+  box-shadow: 0 1px 2px rgba(15, 118, 110, 0.25);
+  cursor: pointer;
+}
+.btn-pdf:hover { filter: brightness(1.08); }
+
+/* Cleaned row cue */
+.cleaned-row td { background: rgba(16, 185, 129, 0.06); }

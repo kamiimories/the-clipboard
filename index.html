@@ -104,37 +104,51 @@
     </div>
   </div>
 
-  <header class="sticky top-0 z-30 glass-card border-b border-lavender-200/70 shadow-sm">
-    <div class="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-peach-500 to-lavender-600 flex items-center justify-center text-white">
+    <header class="sticky top-0 z-30 glass-card border-b border-lavender-200/70 shadow-sm">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-peach-500 to-lavender-600 flex items-center justify-center text-white shadow-tactile">
           <i data-lucide="clipboard-check" class="w-6 h-6"></i>
         </div>
-        <div>
+        <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="font-display font-extrabold text-2xl text-slate-900">Clipboard</h1>
+            <h1 class="font-display font-extrabold text-2xl text-slate-900 tracking-tight">Clipboard</h1>
             <span class="suite-badge bg-peach-100 text-peach-700 border border-peach-200">Floor</span>
           </div>
-          <p class="text-xs text-slate-500">Bruno lists · scrap · shipping queue · shipqueue export</p>
+          <p id="status" class="text-[11px] text-slate-400 truncate max-w-[220px] sm:max-w-xs"></p>
         </div>
       </div>
-      <div class="flex flex-wrap gap-2 items-center">
-        <button id="undoBtn" onclick="undo()" disabled class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Undo <span id="undoCount" class="text-lavender-600"></span></button>
-        <button onclick="setOrdersFolder()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-lavender-100 text-lavender-700 border border-lavender-200">Orders Folder</button>
-        <button onclick="openLoadModal()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-lavender-600 text-white">Add New Orders</button>
-        <button onclick="setDockFolder()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-sage-100 text-sage-700 border">Dock Folder</button>
-        <button onclick="setPdfFolder()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">PDF Folder</button>
-        <button onclick="openTodo()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">To-Do</button>
-        <button onclick="openScrapLedger()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">Scrap Log</button>
-        <button onclick="unloadClipboard()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">Unload</button>
-        <button onclick="openSuiteApp('bruno')" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Bruno's List</button>
-        <button onclick="openSuiteApp('dock')" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Dock</button>
-        <button onclick="setSuiteLinks()" class="btn-trendy px-2 py-2 rounded-xl text-xs font-bold bg-white border text-slate-400" title="Set app URLs">⚙</button>
-        <button onclick="openCalendar()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Calendar</button>
-        <button onclick="openRecords()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Records</button>
-        <button onclick="downloadOngoingCsv()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Export CSV</button>
-        <input id="searchBox" type="search" placeholder="Search…" oninput="render()" class="px-3 py-2 rounded-xl text-sm border w-36" />
-        <span id="status" class="text-xs text-slate-400"></span>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="openLoadModal()" class="btn-trendy px-3.5 py-2 rounded-xl text-xs font-bold bg-lavender-600 text-white shadow-sm">Add New Orders</button>
+        <button type="button" onclick="openTodo()" class="btn-trendy px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-lavender-200 text-lavender-800">To-Do</button>
+        <button type="button" onclick="openCalendar()" class="btn-trendy px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200">Calendar</button>
+        <input id="searchBox" type="search" placeholder="Search…" oninput="render()" class="px-3 py-2 rounded-xl text-sm border border-cream-200 bg-white/80 w-28 sm:w-36 focus:outline-none focus:ring-2 focus:ring-lavender-300" />
+        <div class="relative" id="moreMenuWrap">
+          <button type="button" id="moreMenuBtn" onclick="toggleMoreMenu(event)" class="btn-trendy w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center" title="More" aria-label="More menu">
+            <span class="flex flex-col gap-1.5 pointer-events-none">
+              <span class="block w-4 h-0.5 rounded bg-slate-600"></span>
+              <span class="block w-4 h-0.5 rounded bg-slate-600"></span>
+              <span class="block w-4 h-0.5 rounded bg-slate-600"></span>
+            </span>
+          </button>
+          <div id="moreMenu" class="hidden absolute right-0 top-full mt-2 w-56 rounded-2xl border border-lavender-200/80 bg-white/95 backdrop-blur-xl shadow-xl p-1.5 z-50">
+            <p class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Suite</p>
+            <button type="button" onclick="openSuiteApp('bruno'); closeMoreMenu()" class="menu-item">Bruno's List</button>
+            <button type="button" onclick="openSuiteApp('dock'); closeMoreMenu()" class="menu-item">Shipping Dock</button>
+            <div class="my-1 border-t border-cream-200"></div>
+            <p class="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Folders</p>
+            <button type="button" onclick="setOrdersFolder(); closeMoreMenu()" class="menu-item">Orders folder</button>
+            <button type="button" onclick="setDockFolder(); closeMoreMenu()" class="menu-item">Dock folder</button>
+            <button type="button" onclick="setPdfFolder(); closeMoreMenu()" class="menu-item">PDF folder</button>
+            <div class="my-1 border-t border-cream-200"></div>
+            <p class="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Tools</p>
+            <button type="button" id="undoBtn" onclick="undo()" disabled class="menu-item">Undo <span id="undoCount" class="text-lavender-600"></span></button>
+            <button type="button" onclick="openScrapLedger(); closeMoreMenu()" class="menu-item">Scrap log</button>
+            <button type="button" onclick="openRecords(); closeMoreMenu()" class="menu-item">Records</button>
+            <button type="button" onclick="downloadOngoingCsv(); closeMoreMenu()" class="menu-item">Export CSV</button>
+            <button type="button" onclick="unloadClipboard(); closeMoreMenu()" class="menu-item text-rose-600">Unload clipboard</button>
+          </div>
+        </div>
       </div>
     </div>
   </header>

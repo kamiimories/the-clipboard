@@ -28,28 +28,32 @@ function toast(m) {
   clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 4500);
 }
 function uid() { return "id_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8); }
+const SUITE_DEFAULTS = {
+  bruno: "https://kamiimories.github.io/brunos-list/",
+  dock: "https://kamiimories.github.io/the-shipping-dock/",
+  clip: "https://kamiimories.github.io/the-clipboard/",
+};
 function openSuiteApp(which) {
   const key = which === "bruno" ? "suite_url_bruno" : which === "dock" ? "suite_url_dock" : "suite_url_clip";
-  let url = localStorage.getItem(key) || "";
-  if (!url) {
-    url = prompt(
-      which === "bruno" ? "Paste Bruno's List URL (GitHub Pages link):"
-      : which === "dock" ? "Paste Shipping Dock URL:"
-      : "Paste Clipboard URL:",
-      ""
-    );
-    if (!url) return;
-    localStorage.setItem(key, url.trim());
-  }
+  const fallback = which === "bruno" ? SUITE_DEFAULTS.bruno : which === "dock" ? SUITE_DEFAULTS.dock : SUITE_DEFAULTS.clip;
+  const url = (localStorage.getItem(key) || fallback || "").trim();
+  if (!url) return toast("No URL for that app");
   window.open(url, "_blank");
 }
-function setSuiteLinks() {
-  const b = prompt("Bruno's List URL:", localStorage.getItem("suite_url_bruno") || "");
-  if (b !== null) localStorage.setItem("suite_url_bruno", b.trim());
-  const d = prompt("Shipping Dock URL:", localStorage.getItem("suite_url_dock") || "");
-  if (d !== null) localStorage.setItem("suite_url_dock", d.trim());
-  toast("Suite links saved");
+function toggleMoreMenu(e) {
+  if (e) e.stopPropagation();
+  const m = document.getElementById("moreMenu");
+  if (!m) return;
+  m.classList.toggle("hidden");
 }
+function closeMoreMenu() {
+  const m = document.getElementById("moreMenu");
+  if (m) m.classList.add("hidden");
+}
+document.addEventListener("click", (e) => {
+  const wrap = document.getElementById("moreMenuWrap");
+  if (wrap && !wrap.contains(e.target)) closeMoreMenu();
+});
 function unloadClipboard() {
   if (!confirm("Unload Clipboard?\n\nClears Ongoing + Shipping Queue.\nRecords and scrap ledger are kept.\nThis can be undone once.")) return;
   saveState();
@@ -1075,6 +1079,9 @@ function openTodo() {
   .empty{color:#6e6c7e;padding:24px 8px;text-align:center;font-size:13px}
   .banner{background:#2a2438;border:1px solid #8B7AE855;border-radius:10px;padding:8px 10px;font-size:11px;color:#c4b5fd;margin-bottom:10px;display:none}
   .banner.show{display:block}
+  .clean-badge{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:6px;font-size:10px;font-weight:800;letter-spacing:.04em;background:#059669;color:#ecfdf5;vertical-align:middle}
+  .item.cleaned-item{border-color:#10b98188;background:#0f2e28}
+  .item.cleaned-item.selected{background:#134e4a;border-color:#34d399;box-shadow:0 0 0 2px #34d39966}
 </style></head><body>
   <h1>To-Do <span id="todoTotal" style="font-size:14px;color:#a8a6b8;font-weight:600"></span></h1>
   <p class="hint">Tap a row to highlight it. QC-checked items stay on Clipboard but hide here.<br>
@@ -1237,10 +1244,10 @@ function openTodo() {
     var handle = showMoves ? '<span class="handle" title="Drag">⋮⋮</span>' : '';
     var num = showMoves ? '<span class="num">'+(index+1)+'</span>' : '';
     var sel = selectedId === o.id ? ' selected' : '';
-    return '<div class="item'+(o.priority?' pri':'')+sel+'" draggable="'+(showMoves?'true':'false')+'" data-id="'+o.id+'" data-week="'+weekKey(o.dueDate).replace(/"/g,'&quot;')+'">'
+    return '<div class="item'+(o.priority?' pri':'')+sel+(o.cleaned?' cleaned-item':'')+'" draggable="'+(showMoves?'true':'false')+'" data-id="'+o.id+'" data-week="'+weekKey(o.dueDate).replace(/"/g,'&quot;')+'">'
       + num + handle
       + '<div class="main"><div class="title">'+(o.priority?'★ ':'')+(o.rem!=null?o.rem:o.qty||'')+' × '+String(o.partNo||'')+'</div>'
-      + '<div class="meta">'+String(o.designation||'')+' · '+String(o.po||'')+' · due '+due+(o.cleaned?' · cleaned':'')+'</div></div>'
+      + '<div class="meta">'+String(o.designation||'')+' · '+String(o.po||'')+' · due '+due+(o.cleaned?' <span class="clean-badge">CLEANED</span>':'')+'</div></div>'
       + moves + pdf
       + '<button class="strike" data-id="'+o.id+'">QC</button></div>';
   }
@@ -1407,9 +1414,9 @@ function render() {
       .map(([ty, n]) => `<span class="scrap-chip">${ty} ${n}</span>`).join(" ") || (st ? st : "—");
     const overdue = o.dueDate && o.dueDate < t && rem > 0;
     const pdf = hasPdf(o.partNo)
-      ? `<button class="btn-action btn-trendy text-teal-700 text-[10px] px-1.5" onclick="openPDF('${String(o.partNo).replace(/'/g, "\\'")}')">PDF</button>`
+      ? `<button type="button" class="btn-pdf" title="Open drawing" onclick="openPDF('${String(o.partNo).replace(/'/g, "\\'")}')">PDF</button>`
       : "";
-    return `<tr class="${o.priority ? "priority-row" : ""} ${overdue ? "overdue-row" : ""}">
+    return `<tr class="${o.priority ? "priority-row" : ""} ${overdue ? "overdue-row" : ""} ${o.cleaned ? "cleaned-row" : ""}">
         <td><button class="btn-action btn-prio btn-trendy" onclick="prioritize(${i})">${o.priority ? "★" : "☆"}</button></td>
         <td><input type="checkbox" ${o.qc ? "checked" : ""} onchange="toggleQc(${i})" title="QC" /></td>
         <td><input type="checkbox" ${o.cleaned ? "checked" : ""} onchange="toggleCleaned(${i})" title="Cleaned" /></td>

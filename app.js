@@ -11,7 +11,7 @@ let knownPos = JSON.parse(localStorage.getItem("clip_known_pos") || "[]");
 let undoStack = [];
 let ordersDir = null, dockDir = null, pdfDir = null;
 let pdfMap = new Map();
-let shipIdx = null, scrapIdx = null, scrapBuf = [];
+let shipId = null, scrapId = null, scrapBuf = [];
 let folderFiles = [];
 
 function today() {
@@ -460,9 +460,10 @@ function pickLocalCsv() {
 function prioritize(i) {
   saveState();
   ongoing[i].priority = !ongoing[i].priority;
+  ongoing.forEach(o => { if (!o.id) o.id = uid(); });
   ongoing.sort((a, b) => {
     if (a.priority !== b.priority) return a.priority ? -1 : 1;
-    return String(a.dueDate).localeCompare(String(b.dueDate));
+    return String(a.dueDate || "").localeCompare(String(b.dueDate || ""));
   });
   persist(); render();
 }
@@ -516,9 +517,14 @@ function checkDone(i) {
   toast(`Checked off PO ${o.po}`);
 }
 
+function findOngoingById(id) {
+  return ongoing.findIndex(o => o && o.id === id);
+}
 function openShip(i) {
-  shipIdx = i;
   const o = ongoing[i];
+  if (!o) return;
+  if (!o.id) o.id = uid();
+  shipId = o.id;
   const rem = remaining(o);
   if (rem <= 0) return alert("Nothing left");
   document.getElementById("shipTitle").textContent = "To Shipping Queue";
@@ -526,9 +532,11 @@ function openShip(i) {
   document.getElementById("shipQty").value = rem;
   document.getElementById("shipModal").classList.remove("hidden");
 }
-function closeShip() { shipIdx = null; document.getElementById("shipModal").classList.add("hidden"); }
+function closeShip() { shipId = null; document.getElementById("shipModal").classList.add("hidden"); }
 function confirmShip() {
-  const o = ongoing[shipIdx];
+  const idx = findOngoingById(shipId);
+  if (idx < 0) { closeShip(); return alert("Order no longer on Ongoing (list changed). Re-open Ship."); }
+  const o = ongoing[idx];
   const qty = parseInt(document.getElementById("shipQty").value, 10);
   const rem = remaining(o);
   if (!qty || qty <= 0 || qty > rem) return alert("Invalid qty");
@@ -548,8 +556,10 @@ function confirmShip() {
     cleaned: !!o.cleaned,
   });
   o.shippedOut = (o.shippedOut || 0) + qty;
-  // Keep on ongoing until remaining is 0 — scrap stays on queue payload so return can restore it
-  if (remaining(o) <= 0) ongoing.splice(shipIdx, 1);
+  if (remaining(o) <= 0) {
+    const j = findOngoingById(o.id);
+    if (j >= 0) ongoing.splice(j, 1);
+  }
   closeShip();
   persist(); render();
   toast(`Moved ${qty} to shipping queue`);
@@ -562,15 +572,18 @@ function onScrapTypeChange() {
   else { custom.classList.add("hidden"); custom.value = ""; }
 }
 function openScrap(i) {
-  scrapIdx = i; scrapBuf = [];
   const o = ongoing[i];
+  if (!o) return;
+  if (!o.id) o.id = uid();
+  scrapId = o.id;
+  scrapBuf = [];
   document.getElementById("scrapTitle").textContent = `Scrap · PO ${o.po}`;
   document.getElementById("scrapSub").textContent = `${o.partNo} · remaining ${remaining(o)}`;
   document.getElementById("scrapQty").value = 1;
   renderScrapBuf();
   document.getElementById("scrapModal").classList.remove("hidden");
 }
-function closeScrap() { scrapIdx = null; document.getElementById("scrapModal").classList.add("hidden"); }
+function closeScrap() { scrapId = null; document.getElementById("scrapModal").classList.add("hidden"); }
 function renderScrapBuf() {
   const el = document.getElementById("scrapLines");
   el.innerHTML = scrapBuf.length
@@ -583,16 +596,19 @@ function addScrapLine() {
   if (type === "__custom") type = (document.getElementById("scrapTypeCustom").value || "").trim();
   if (!type) return alert("Enter a scrap type");
   if (!qty || qty <= 0) return;
-  const o = ongoing[scrapIdx];
+  const idx = findOngoingById(scrapId);
+  if (idx < 0) return alert("Order no longer on Ongoing");
+  const o = ongoing[idx];
   const used = scrapBuf.reduce((a, x) => a + x.qty, 0);
   if (used + qty > remaining(o)) return alert("Exceeds remaining");
   scrapBuf.push({ type, qty });
   renderScrapBuf();
 }
 function applyScrap() {
-  if (scrapIdx == null || !scrapBuf.length) return alert("Add scrap lines first");
-  const o = ongoing[scrapIdx];
-  if (!o) return;
+  if (scrapId == null || !scrapBuf.length) return alert("Add scrap lines first");
+  const idx = findOngoingById(scrapId);
+  if (idx < 0) { closeScrap(); return alert("Order no longer on Ongoing (list may have re-sorted). Re-open Scrap."); }
+  const o = ongoing[idx];
   saveState();
   if (!o.scrap) o.scrap = {};
   scrapBuf.forEach(({ type, qty }) => {
@@ -603,12 +619,16 @@ function applyScrap() {
     });
   });
   closeScrap();
+  // Only remove THIS order if fully consumed
   if (remaining(o) <= 0) {
-    records.unshift({ ...JSON.parse(JSON.stringify(o)), completedAt: today(), status: "scrapped-out" });
-    ongoing.splice(scrapIdx, 1);
+    const j = findOngoingById(o.id);
+    if (j >= 0) {
+      records.unshift({ ...JSON.parse(JSON.stringify(o)), completedAt: today(), status: "scrapped-out" });
+      ongoing.splice(j, 1);
+    }
   }
   persist(); render();
-  toast("Scrap recorded");
+  toast("Scrap recorded · PO " + (o.po || ""));
 }
 
 function returnFromQueue(i) {
@@ -1154,9 +1174,10 @@ function render() {
     }
   }
 
+  ongoing.forEach(o => { if (!o.id) o.id = uid(); });
   ongoing.sort((a, b) => {
     if (a.priority !== b.priority) return a.priority ? -1 : 1;
-    return String(a.dueDate).localeCompare(String(b.dueDate));
+    return String(a.dueDate || "").localeCompare(String(b.dueDate || ""));
   });
 
   const tb = document.getElementById("ongoingTable");

@@ -59,7 +59,17 @@ function unloadClipboard() {
   render();
   toast("Clipboard unloaded (history kept)");
 }
-function scrollTop() { window.scrollTo({ top: 0, behavior: "smooth" }); }
+function goToTop() {
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+  } catch (e) {
+    window.scrollTo(0, 0);
+  }
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  const main = document.querySelector("main");
+  if (main) main.scrollTop = 0;
+}
 function openIdb() {
   return new Promise((res, rej) => {
     const r = indexedDB.open(IDB, 1);
@@ -941,39 +951,47 @@ function importScrapCsv() {
 
 function openRecords() {
   const body = document.getElementById("recordsBody");
-  const poSet = [...new Set([
-    ...knownPos,
-    ...ongoing.map(o => o.po),
-    ...queue.map(q => q.po),
-    ...records.map(r => r.po),
-  ].filter(Boolean))];
-  let html = `<p class="text-xs text-slate-400 mb-2">${poSet.length} PO(s) known · ${records.length} in history</p>`;
-  html += `<p class="text-xs text-slate-500 mb-3">Restore adds that PO back to Ongoing. History row is kept.</p>`;
-  html += `<div class="mb-4"><strong class="text-xs uppercase text-slate-400">Known POs</strong><div class="mt-1 flex flex-wrap gap-1">` +
-    poSet.map(p => `<span class="px-2 py-0.5 rounded-lg bg-cream-100 text-xs font-semibold">${p}</span>`).join("") + `</div></div>`;
-  if (records.length) {
-    html += `<table class="tracker-table"><thead><tr><th>When</th><th>PO</th><th>Part</th><th>Status</th><th>Qty</th><th></th></tr></thead><tbody>` +
-      records.map((r, i) => {
+  if (!body) return;
+  const q = (document.getElementById("recordsSearch")?.value || "").toLowerCase().trim();
+  let rows = records.map((r, i) => ({ r, i }));
+  if (q) {
+    rows = rows.filter(({ r }) => JSON.stringify(r).toLowerCase().includes(q));
+  }
+  let html = `<p class="text-xs text-slate-500 mb-2">${records.length} history row(s)` +
+    (q ? ` · showing ${rows.length} match(es)` : "") +
+    ` · Restore brings a line back to Ongoing</p>`;
+  if (!rows.length) {
+    html += q
+      ? `<p class="text-slate-400 text-sm py-6 text-center">No records match “${q.replace(/</g,"")}”</p>`
+      : `<p class="text-slate-400 text-sm py-6 text-center">No completed / shipped / checked history yet.</p>`;
+  } else {
+    html += `<table class="tracker-table"><thead><tr><th>When</th><th>PO</th><th>Part</th><th>Status</th><th>Qty</th><th>Scrap</th><th></th></tr></thead><tbody>` +
+      rows.map(({ r, i }) => {
         const active = ongoing.some(o => lineKey(o.po, o.partNo) === lineKey(r.po, r.partNo))
-          || queue.some(q => lineKey(q.po, q.partNo) === lineKey(r.po, r.partNo));
+          || queue.some(q2 => lineKey(q2.po, q2.partNo) === lineKey(r.po, r.partNo));
         const btn = active
           ? `<span class="text-[10px] text-slate-400">already active</span>`
           : `<button class="btn-action btn-ship btn-trendy" onclick="restoreFromRecord(${i})">Restore</button>`;
+        const scrapN = r.scrap ? Object.values(r.scrap).reduce((s, n) => s + (n || 0), 0) : 0;
         return `<tr>
-          <td>${r.completedAt || ""}</td>
-          <td class="font-semibold">${r.po || ""}</td>
-          <td>${r.partNo || ""}</td>
-          <td>${r.status || ""}</td>
-          <td>${r.originalQty != null ? r.originalQty : (r.shippedQty || "")}</td>
+          <td class="text-xs whitespace-nowrap">${r.completedAt || ""}</td>
+          <td class="font-semibold text-xs">${r.po || ""}</td>
+          <td class="text-xs">${r.partNo || ""}</td>
+          <td class="text-xs">${r.status || ""}</td>
+          <td class="text-xs">${r.originalQty != null ? r.originalQty : (r.shippedQty || "")}</td>
+          <td class="text-xs">${scrapN || "—"}</td>
           <td>${btn}</td>
         </tr>`;
       }).join("") +
       `</tbody></table>`;
-  } else {
-    html += `<p class="text-slate-400 text-sm">No completed / shipped / checked history yet.</p>`;
   }
   body.innerHTML = html;
   document.getElementById("recordsModal").classList.remove("hidden");
+  const search = document.getElementById("recordsSearch");
+  if (search && !search._bound) {
+    search._bound = true;
+    search.addEventListener("input", () => openRecords());
+  }
 }
 function closeRecords() { document.getElementById("recordsModal").classList.add("hidden"); }
 
@@ -1023,35 +1041,64 @@ function restoreFromRecord(i) {
 }
 
 function openTodo() {
-  const w = window.open("", "clipTodo", "width=520,height=800");
-  if (!w) return alert("Allow popups");
+  const w = window.open("", "clipTodo", "width=560,height=860");
+  if (!w) return alert("Allow popups for the To-Do window");
   const html = `<!DOCTYPE html><html><head><title>To-Do</title>
-  <style>
-  body{font-family:Inter,sans-serif;background:#12121a;color:#f1f0f5;margin:0;padding:16px}
-  h1{font-size:18px;margin:0 0 4px}.hint{color:#6e6c7e;font-size:12px;margin:0 0 12px}
-  .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-  .toolbar button{border:0;border-radius:8px;padding:6px 10px;font-weight:700;font-size:11px;cursor:pointer;background:#3f3f50;color:#e2e0ea}
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  *{box-sizing:border-box}
+  body{font-family:Inter,system-ui,sans-serif;background:#12121a;color:#f1f0f5;margin:0;padding:16px 16px 40px}
+  h1{font-size:18px;margin:0 0 4px}
+  .hint{color:#6e6c7e;font-size:12px;margin:0 0 12px;line-height:1.45}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+  .toolbar button{border:0;border-radius:8px;padding:7px 11px;font-weight:700;font-size:11px;cursor:pointer;background:#3f3f50;color:#e2e0ea}
   .toolbar button.on{background:#8B7AE8;color:#fff}
-  .week{margin:14px 0 6px;font-size:12px;font-weight:800;color:#a8a6b8;text-transform:uppercase;letter-spacing:.04em}
-  .item{display:flex;align-items:center;gap:8px;padding:10px 12px;margin:6px 0;background:#1e1e2a;border-radius:12px;cursor:grab}
-  .item.over{outline:2px solid #8B7AE8}.main{flex:1}.meta{color:#a8a6b8;font-size:12px}
+  .toolbar button.ghost{background:#2a2a36;color:#a8a6b8}
+  .count{font-size:12px;color:#a8a6b8;margin-left:auto}
+  .week{margin:16px 0 6px;font-size:11px;font-weight:800;color:#a8a6b8;text-transform:uppercase;letter-spacing:.04em}
+  .item{display:flex;align-items:center;gap:8px;padding:10px 10px;margin:6px 0;background:#1e1e2a;border-radius:12px;border:1px solid #2a2a36;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .15s}
+  .item.pri{border-color:#f59e0b55;background:#2a2418}
+  .item.over{outline:2px solid #8B7AE8}
+  .item.selected{background:#2d2650;border-color:#8B7AE8;box-shadow:0 0 0 2px #8B7AE866}
+  .item.selected .title{color:#fff;font-size:14px}
+  .item.selected .meta{color:#ddd6fe;font-size:12px}
+  .num{width:22px;text-align:center;font-size:11px;font-weight:800;color:#6e6c7e;flex-shrink:0}
+  .handle{cursor:grab;color:#6e6c7e;font-size:14px;padding:0 2px;user-select:none}
+  .main{flex:1;min-width:0}
+  .title{font-weight:700;font-size:13px}
+  .meta{color:#a8a6b8;font-size:11px;margin-top:2px}
+  .moves{display:flex;flex-direction:column;gap:2px}
+  .moves button{border:0;border-radius:6px;width:28px;height:22px;font-size:11px;font-weight:800;cursor:pointer;background:#3f3f50;color:#e2e0ea}
+  .moves button:disabled{opacity:.35;cursor:default}
   .pdf{border:0;border-radius:8px;padding:6px 8px;font-weight:700;font-size:11px;cursor:pointer;background:#134e4a;color:#99f6e4}
   .strike{border:0;border-radius:8px;padding:6px 8px;font-weight:700;font-size:11px;cursor:pointer;background:#3f3f50;color:#e2e0ea}
-  .clean{font-size:10px;color:#99f6e4;margin-left:4px}
-  </style></head><body>
+  .empty{color:#6e6c7e;padding:24px 8px;text-align:center;font-size:13px}
+  .banner{background:#2a2438;border:1px solid #8B7AE855;border-radius:10px;padding:8px 10px;font-size:11px;color:#c4b5fd;margin-bottom:10px;display:none}
+  .banner.show{display:block}
+</style></head><body>
   <h1>To-Do <span id="todoTotal" style="font-size:14px;color:#a8a6b8;font-weight:600"></span></h1>
-  <p class="hint">Sort by due · group by week · drag sets manual order · QC hides from list</p>
+  <p class="hint">Tap a row to highlight it. QC-checked items stay on Clipboard but hide here.<br>
+  <strong>By week</strong>: reorder within a week with ↑↓ or drag. <strong>Manual</strong>: full list order.</p>
   <div class="toolbar">
-    <button id="btnDue" class="on" onclick="setMode('due')">Sort by due</button>
-    <button id="btnWeek" onclick="setMode('week')">Group by week</button>
-    <button id="btnManual" onclick="setMode('manual')">Manual order</button>
+    <button id="btnDue" onclick="setMode('due')">By due date</button>
+    <button id="btnWeek" onclick="setMode('week')">By week</button>
+    <button id="btnManual" onclick="setMode('manual')">Manual</button>
+    <button class="ghost" id="btnReset" onclick="resetManual()" title="Clear saved order">Reset order</button>
+    <span class="count" id="modeHint"></span>
   </div>
+  <div id="manualBanner" class="banner"></div>
   <div id="list"></div>
   <script>
   var mode = localStorage.getItem('clip_todoMode') || 'due';
-  function load(){ try { if (window.opener && window.opener.getTodoData) return window.opener.getTodoData(); } catch(e){} return []; }
-  function orderIds(){ try{return JSON.parse(localStorage.getItem("clip_todoOrder")||"[]");}catch(e){return[];} }
-  function saveOrder(ids){ localStorage.setItem("clip_todoOrder", JSON.stringify(ids)); }
+  var selectedId = null;
+  function load(){
+    try { if (window.opener && window.opener.getTodoData) return window.opener.getTodoData() || []; } catch(e) {}
+    return [];
+  }
+  function orderIds(){
+    try { return JSON.parse(localStorage.getItem('clip_todoOrder') || '[]'); } catch(e){ return []; }
+  }
+  function saveOrder(ids){ localStorage.setItem('clip_todoOrder', JSON.stringify(ids)); }
   function weekKey(d){
     if(!d) return 'No due date';
     var dt = new Date(d + 'T00:00:00');
@@ -1060,15 +1107,47 @@ function openTodo() {
     var mon = new Date(dt); mon.setDate(dt.getDate() - ((day+6)%7));
     var sun = new Date(mon); sun.setDate(mon.getDate()+6);
     function f(x){ return (x.getMonth()+1)+'/'+x.getDate(); }
-    return 'Week of ' + f(mon) + ' – ' + f(sun);
+    return 'Week of '+f(mon)+' – '+f(sun);
+  }
+  function weekSort(d){
+    if(!d) return '9999-99-99';
+    var dt = new Date(d + 'T00:00:00');
+    if(isNaN(dt.getTime())) return '9999-99-99';
+    var day = dt.getDay();
+    var mon = new Date(dt); mon.setDate(dt.getDate() - ((day+6)%7));
+    function p(n){ return String(n).padStart(2,'0'); }
+    return mon.getFullYear()+'-'+p(mon.getMonth()+1)+'-'+p(mon.getDate());
+  }
+  function syncManualOrder(data){
+    var ids = orderIds().filter(Boolean);
+    var have = {};
+    data.forEach(function(o){ if(o.id) have[o.id] = true; });
+    ids = ids.filter(function(id){ return have[id]; });
+    var missing = data.filter(function(o){ return o.id && ids.indexOf(o.id) < 0; })
+      .sort(function(a,b){
+        if(!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
+        return String(a.dueDate||'9999').localeCompare(String(b.dueDate||'9999'));
+      });
+    missing.forEach(function(o){ ids.push(o.id); });
+    saveOrder(ids);
+    return ids;
+  }
+  function orderedData(){
+    var data = load().filter(function(o){ return o && o.id; });
+    var ids = syncManualOrder(data);
+    var map = {};
+    data.forEach(function(o){ map[o.id] = o; });
+    var out = [];
+    ids.forEach(function(id){ if(map[id]) out.push(map[id]); });
+    data.forEach(function(o){ if(out.indexOf(o) < 0) out.push(o); });
+    return out;
   }
   function sorted(){
-    var data=load(); data.forEach(function(o,i){ if(!o.id) o.id="t"+i; });
-    if(mode==='manual'){
-      var ids=orderIds(), by={}; data.forEach(function(o){by[o.id]=o;});
-      var out=[]; ids.forEach(function(id){ if(by[id]){out.push(by[id]); delete by[id];}});
-      Object.keys(by).forEach(function(k){out.push(by[k]);}); return out;
+    if(mode === 'manual' || mode === 'week'){
+      // week mode also uses saved order so within-week reorder sticks
+      return orderedData();
     }
+    var data = load().filter(function(o){ return o && o.id; }).slice();
     data.sort(function(a,b){
       if(!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
       return String(a.dueDate||'9999').localeCompare(String(b.dueDate||'9999'));
@@ -1076,70 +1155,205 @@ function openTodo() {
     return data;
   }
   function setMode(m){
-    mode=m; localStorage.setItem('clip_todoMode', m);
-    document.getElementById('btnDue').className = m==='due'?'on':'';
-    document.getElementById('btnWeek').className = m==='week'?'on':'';
-    document.getElementById('btnManual').className = m==='manual'?'on':'';
+    mode = m;
+    localStorage.setItem('clip_todoMode', m);
+    document.getElementById('btnDue').className = m==='due' ? 'on' : '';
+    document.getElementById('btnWeek').className = m==='week' ? 'on' : '';
+    document.getElementById('btnManual').className = m==='manual' ? 'on' : '';
+    var ban = document.getElementById('manualBanner');
+    if(m === 'manual'){
+      ban.className = 'banner show';
+      ban.textContent = 'Manual order — drag ⋮⋮ or use ↑↓. Tap a row to highlight.';
+    } else if(m === 'week'){
+      ban.className = 'banner show';
+      ban.textContent = 'By week — reorder inside a week with ↑↓ or drag. Tap a row to highlight.';
+    } else {
+      ban.className = 'banner';
+    }
+    document.getElementById('modeHint').textContent =
+      m==='manual' ? 'Full list order' :
+      m==='week' ? 'Reorder within each week' : 'Priority, then due date';
     render();
   }
-  function hasPdf(part){ try{return window.opener&&window.opener.hasPdf&&window.opener.hasPdf(part);}catch(e){return false;} }
-  function itemHtml(o){
-    var pdfBtn=hasPdf(o.partNo)?'<button class="pdf" data-part="'+String(o.partNo||"").replace(/"/g,"&quot;")+'">Open PDF</button>':'';
-    var cl = o.cleaned ? '<span class="clean">cleaned</span>' : '';
-    return '<div class="item" draggable="true" data-id="'+(o.id||'')+'"><div class="main"><strong>'+(o.rem!=null?o.rem:o.qty)+'</strong> '+(o.partNo||'')+cl+
-      '<div class="meta">'+(o.designation||'')+' · '+(o.dueDate||'')+' · '+(o.po||'')+'</div></div>'+
-      pdfBtn+'<button class="strike" data-id="'+(o.id||'')+'">QC</button></div>';
+  function resetManual(){
+    if(!confirm('Clear saved order and re-seed from due date?')) return;
+    localStorage.removeItem('clip_todoOrder');
+    var data = load().filter(function(o){ return o && o.id; });
+    data.sort(function(a,b){
+      if(!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
+      return String(a.dueDate||'9999').localeCompare(String(b.dueDate||'9999'));
+    });
+    saveOrder(data.map(function(o){ return o.id; }));
+    setMode(mode === 'due' ? 'manual' : mode);
+  }
+  /** Move within full list, or only among same-week siblings when mode is week */
+  function moveItem(id, dir){
+    var data = orderedData();
+    var ids = data.map(function(o){ return o.id; });
+    var i = ids.indexOf(id);
+    if(i < 0) return;
+    if(mode === 'week'){
+      var wk = weekKey(data[i].dueDate);
+      var j = i + dir;
+      while(j >= 0 && j < data.length && weekKey(data[j].dueDate) !== wk) j += dir;
+      if(j < 0 || j >= data.length) return;
+      if(weekKey(data[j].dueDate) !== wk) return;
+      var t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+    } else {
+      var j2 = i + dir;
+      if(j2 < 0 || j2 >= ids.length) return;
+      var t2 = ids[i]; ids[i] = ids[j2]; ids[j2] = t2;
+    }
+    saveOrder(ids);
+    if(mode === 'due') mode = 'manual';
+    localStorage.setItem('clip_todoMode', mode);
+    render();
+  }
+  function canMove(o, index, groupList, dir){
+    if(mode === 'due') return false;
+    if(mode === 'manual'){
+      if(dir < 0) return index > 0;
+      return index < groupList.length - 1;
+    }
+    // week: only within groupList (same week)
+    if(dir < 0) return index > 0;
+    return index < groupList.length - 1;
+  }
+  function itemHtml(o, index, groupList){
+    var total = groupList.length;
+    var pdf = '';
+    try {
+      if(window.opener && window.opener.hasPdf && window.opener.hasPdf(o.partNo))
+        pdf = '<button class="pdf" data-part="'+String(o.partNo||'').replace(/"/g,'&quot;')+'">PDF</button>';
+    } catch(e){}
+    var due = o.dueDate || 'no due';
+    var showMoves = mode === 'manual' || mode === 'week';
+    var moves = showMoves
+      ? '<div class="moves">'
+        + '<button type="button" data-up="'+o.id+'" '+(canMove(o,index,groupList,-1)?'':'disabled')+'>↑</button>'
+        + '<button type="button" data-dn="'+o.id+'" '+(canMove(o,index,groupList,1)?'':'disabled')+'>↓</button>'
+        + '</div>'
+      : '';
+    var handle = showMoves ? '<span class="handle" title="Drag">⋮⋮</span>' : '';
+    var num = showMoves ? '<span class="num">'+(index+1)+'</span>' : '';
+    var sel = selectedId === o.id ? ' selected' : '';
+    return '<div class="item'+(o.priority?' pri':'')+sel+'" draggable="'+(showMoves?'true':'false')+'" data-id="'+o.id+'" data-week="'+weekKey(o.dueDate).replace(/"/g,'&quot;')+'">'
+      + num + handle
+      + '<div class="main"><div class="title">'+(o.priority?'★ ':'')+(o.rem!=null?o.rem:o.qty||'')+' × '+String(o.partNo||'')+'</div>'
+      + '<div class="meta">'+String(o.designation||'')+' · '+String(o.po||'')+' · due '+due+(o.cleaned?' · cleaned':'')+'</div></div>'
+      + moves + pdf
+      + '<button class="strike" data-id="'+o.id+'">QC</button></div>';
   }
   function render(){
-    var data=sorted(), list=document.getElementById("list");
+    var data = sorted();
+    var list = document.getElementById('list');
     var tot = data.reduce(function(s,o){ return s + (o.rem!=null?o.rem:(o.qty||0)); }, 0);
-    var tt = document.getElementById("todoTotal");
-    if (tt) tt.textContent = data.length ? ("· " + tot + " pcs · " + data.length + " lines") : "";
-    if(!data.length){ list.innerHTML='<p style="color:#6e6c7e">No open items</p>'; return; }
-    if(mode==='week'){
-      var groups={}, order=[];
-      data.forEach(function(o){ var w=weekKey(o.dueDate); if(!groups[w]){groups[w]=[]; order.push(w);} groups[w].push(o); });
-      list.innerHTML = order.map(function(w){
-        return '<div class="week">'+w+' · '+groups[w].length+'</div>' + groups[w].map(itemHtml).join('');
+    var tt = document.getElementById('todoTotal');
+    if(tt) tt.textContent = data.length ? ('· '+tot+' pcs · '+data.length+' lines') : '';
+    if(!data.length){
+      list.innerHTML = '<div class="empty">No open orders.<br><br>QC-checked items are hidden here.<br>Uncheck QC on Clipboard to show them again.</div>';
+      return;
+    }
+    if(mode === 'week'){
+      var groups = {};
+      data.forEach(function(o){
+        var w = weekKey(o.dueDate);
+        if(!groups[w]) groups[w] = [];
+        groups[w].push(o);
+      });
+      var keys = Object.keys(groups).sort(function(a,b){
+        var ka = groups[a][0] ? weekSort(groups[a][0].dueDate) : '9999';
+        var kb = groups[b][0] ? weekSort(groups[b][0].dueDate) : '9999';
+        return ka.localeCompare(kb);
+      });
+      list.innerHTML = keys.map(function(w){
+        return '<div class="week">'+w+' · '+groups[w].length+'</div>'
+          + groups[w].map(function(o,i){ return itemHtml(o,i,groups[w]); }).join('');
       }).join('');
     } else {
-      list.innerHTML=data.map(itemHtml).join('');
+      list.innerHTML = data.map(function(o,i){ return itemHtml(o,i,data); }).join('');
     }
-    list.querySelectorAll(".pdf").forEach(function(btn){
-      btn.onclick=function(){ if(window.opener&&window.opener.openPDF) window.opener.openPDF(btn.getAttribute("data-part")); };
+    list.querySelectorAll('.pdf').forEach(function(btn){
+      btn.onclick = function(e){ e.stopPropagation();
+        try { if(window.opener && window.opener.openPDF) window.opener.openPDF(btn.getAttribute('data-part')); } catch(err){}
+      };
     });
-    list.querySelectorAll(".strike").forEach(function(btn){
-      btn.onclick=function(){ if(window.opener&&window.opener.markQcById) window.opener.markQcById(btn.getAttribute("data-id")); render(); };
+    list.querySelectorAll('.strike').forEach(function(btn){
+      btn.onclick = function(e){ e.stopPropagation();
+        try { if(window.opener && window.opener.markQcById) window.opener.markQcById(btn.getAttribute('data-id')); } catch(err){}
+        setTimeout(render, 100);
+      };
     });
-    var dragId=null;
-    list.querySelectorAll(".item").forEach(function(el){
-      el.ondragstart=function(){dragId=el.dataset.id;};
-      el.ondragover=function(e){e.preventDefault();el.classList.add("over");};
-      el.ondragleave=function(){el.classList.remove("over");};
-      el.ondrop=function(e){
-        e.preventDefault(); el.classList.remove("over");
-        if(!dragId||dragId===el.dataset.id) return;
-        mode='manual'; localStorage.setItem('clip_todoMode','manual');
-        document.getElementById('btnDue').className='';
-        document.getElementById('btnWeek').className='';
-        document.getElementById('btnManual').className='on';
-        var ids=sorted().map(function(o){return o.id;});
-        var from=ids.indexOf(dragId), to=ids.indexOf(el.dataset.id);
-        if(from<0||to<0) return;
-        ids.splice(to,0,ids.splice(from,1)[0]); saveOrder(ids); render();
+    list.querySelectorAll('[data-up]').forEach(function(btn){
+      btn.onclick = function(e){ e.stopPropagation(); moveItem(btn.getAttribute('data-up'), -1); };
+    });
+    list.querySelectorAll('[data-dn]').forEach(function(btn){
+      btn.onclick = function(e){ e.stopPropagation(); moveItem(btn.getAttribute('data-dn'), 1); };
+    });
+    list.querySelectorAll('.item').forEach(function(el){
+      el.onclick = function(e){
+        if(e.target.closest('button') || e.target.closest('.handle')) return;
+        selectedId = el.dataset.id;
+        render();
+      };
+    });
+    var dragId = null;
+    list.querySelectorAll('.item').forEach(function(el){
+      el.ondragstart = function(e){
+        if(mode === 'due'){ e.preventDefault(); return; }
+        dragId = el.dataset.id;
+        el.style.opacity = '0.6';
+      };
+      el.ondragend = function(){ el.style.opacity = '1'; };
+      el.ondragover = function(e){
+        e.preventDefault();
+        if(mode === 'week' && dragId){
+          var src = list.querySelector('.item[data-id="'+dragId+'"]');
+          if(src && src.dataset.week !== el.dataset.week) return;
+        }
+        el.classList.add('over');
+      };
+      el.ondragleave = function(){ el.classList.remove('over'); };
+      el.ondrop = function(e){
+        e.preventDefault(); el.classList.remove('over');
+        if(!dragId || dragId === el.dataset.id) return;
+        if(mode === 'week'){
+          var src = list.querySelector('.item[data-id="'+dragId+'"]');
+          if(src && src.dataset.week !== el.dataset.week) return; // only within week
+        }
+        var data = orderedData();
+        var ids = data.map(function(o){ return o.id; });
+        var from = ids.indexOf(dragId), to = ids.indexOf(el.dataset.id);
+        if(from < 0 || to < 0) return;
+        ids.splice(to, 0, ids.splice(from, 1)[0]);
+        saveOrder(ids);
+        if(mode === 'due') mode = 'manual';
+        localStorage.setItem('clip_todoMode', mode);
+        render();
       };
     });
   }
   setMode(mode);
-  setInterval(render, 2000);
+  setInterval(function(){ render(); }, 2500);
   <\/script></body></html>`;
-  w.document.write(html); w.document.close();
+  w.document.write(html);
+  w.document.close();
 }
-window.getTodoData = () => ongoing.filter(o => remaining(o) > 0 && !o.qc).map(o => ({ ...o, rem: remaining(o) }));
+window.getTodoData = function () {
+  return ongoing
+    .filter(function (o) { return remaining(o) > 0 && !o.qc; })
+    .map(function (o) {
+      if (!o.id) o.id = uid();
+      return Object.assign({}, o, { rem: remaining(o) });
+    });
+};
 window.markQcById = function (id) {
   const o = ongoing.find(x => x.id === id);
   if (!o) return;
-  saveState(); o.qc = true; persist(); render();
+  saveState();
+  o.qc = true;
+  persist();
+  render();
 };
 
 function render() {

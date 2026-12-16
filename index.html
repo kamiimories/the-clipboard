@@ -143,6 +143,7 @@
             <div class="my-1 border-t border-cream-200"></div>
             <p class="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Tools</p>
             <button type="button" id="undoBtn" onclick="undo()" disabled class="menu-item">Undo <span id="undoCount" class="text-lavender-600"></span></button>
+            <button type="button" onclick="openPdfLinkManager(); closeMoreMenu()" class="menu-item">PDF links</button>
             <button type="button" onclick="openWhatsNew(); closeMoreMenu()" class="menu-item">What's new?</button>
             <button type="button" onclick="openScrapLedger(); closeMoreMenu()" class="menu-item">Scrap log</button>
             <button type="button" onclick="openRecords(); closeMoreMenu()" class="menu-item">Records</button>
@@ -217,7 +218,31 @@
     </div>
   </div>
   <input type="file" id="scrapCsvPicker" accept=".csv,text/csv,text/plain" class="hidden" />
-    <div id="whatsNewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+        <div id="pdfLinkModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+    <div class="glass-card w-full max-w-xl rounded-3xl p-6 border border-lavender-200/70 max-h-[90vh] overflow-auto">
+      <div class="flex justify-between items-start gap-2 mb-3">
+        <div>
+          <h3 class="font-display font-extrabold text-xl">PDF links</h3>
+          <p class="text-xs text-slate-500">Same linked PDF folder · enter file name · your button labels on Ongoing &amp; To-Do</p>
+        </div>
+        <button type="button" onclick="closePdfLinkManager()" class="text-slate-400 text-2xl leading-none">&times;</button>
+      </div>
+      <div id="pdfLinkAllParts" class="mb-4 max-h-36 overflow-auto"></div>
+      <label class="text-[10px] font-bold uppercase text-slate-400">Part number</label>
+      <select id="pdfLinkPart" onchange="onPdfLinkPartChange()" class="w-full px-3 py-2 rounded-xl border text-sm mb-2"></select>
+      <input id="pdfLinkPartCustom" type="text" placeholder="Or type a part # not on the list" class="w-full px-3 py-2 rounded-xl border text-sm mb-3" oninput="renderPdfLinkList(currentPdfLinkPart())" />
+      <label class="text-[10px] font-bold uppercase text-slate-400">Button name</label>
+      <input id="pdfLinkLabel" type="text" placeholder="e.g. Setup, Rev B, Traveler" class="w-full px-3 py-2 rounded-xl border text-sm mb-2" />
+      <label class="text-[10px] font-bold uppercase text-slate-400">PDF file name (in linked folder)</label>
+      <input id="pdfLinkFileName" type="text" list="pdfList" placeholder="e.g. W475-6117-setup.pdf" class="w-full px-3 py-2 rounded-xl border text-sm mb-3" />
+      <div class="flex flex-wrap gap-2 mb-4">
+        <button type="button" onclick="addCustomPdfFromFolder()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-lavender-600 text-white">Add link</button>
+        <button type="button" onclick="addCustomPdfPickFile()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border">Or pick file…</button>
+      </div>
+      <div id="pdfLinkList" class="text-sm border-t border-cream-200 pt-3"></div>
+    </div>
+  </div>
+  <div id="whatsNewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
     <div class="glass-card w-full max-w-lg rounded-3xl p-6 border border-lavender-200/70 max-h-[85vh] overflow-auto">
       <div class="flex justify-between items-start gap-3 mb-4">
         <div>

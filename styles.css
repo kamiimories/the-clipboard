@@ -112,3 +112,8 @@ html.dark .tracker-table td { background: rgba(30,30,42,0.85); border-color: rgb
   border: 1px solid #c4b5fd;
   cursor: help;
 }
+
+.btn-pdf-custom {
+  background: linear-gradient(135deg, #5b4bb7, #7c6be0) !important;
+  border-color: #8B7AE8 !important;
+}

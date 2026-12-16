@@ -11,6 +11,8 @@ let knownPos = JSON.parse(localStorage.getItem("clip_known_pos") || "[]");
 let undoStack = [];
 let ordersDir = null, dockDir = null, pdfDir = null;
 let pdfMap = new Map();
+/** partKey -> [{ id, label, fileName, handleId? }] */
+let customPdfLinks = JSON.parse(localStorage.getItem("clip_custom_pdfs") || "{}");
 let shipId = null, scrapId = null, scrapBuf = [];
 let folderFiles = [];
 
@@ -49,6 +51,14 @@ function toggleMoreMenu(e) {
 
 /** Patch notes shown under ☰ → What's new? (newest first) */
 const PATCH_NOTES = [
+  {
+    date: "2026-12-16",
+    title: "Custom PDF buttons",
+    items: [
+      "☰ → PDF links: multiple PDFs per part with your own button names",
+      "Buttons appear on Ongoing and To-Do (purple = custom, teal = auto folder match)",
+    ],
+  },
   {
     date: "2026-12-16",
     title: "To-Do motion",
@@ -180,6 +190,7 @@ function persist() {
   localStorage.setItem("clip_records", JSON.stringify(records));
   localStorage.setItem("clip_known_pos", JSON.stringify(knownPos));
   localStorage.setItem("clip_scrap_ledger", JSON.stringify(scrapLedger));
+  localStorage.setItem("clip_custom_pdfs", JSON.stringify(customPdfLinks));
 }
 function saveState() {
   undoStack.push(JSON.stringify({ ongoing, queue, records, knownPos, scrapLedger }));
@@ -380,17 +391,237 @@ async function scanPdfs() {
     }).join("");
   }
 }
-function hasPdf(part) { return pdfMap.has(String(part || "").trim().toLowerCase()); }
+function partPdfKey(part) {
+  return String(part || "").trim().replace(/-?BK2GL$/i, "").trim().toLowerCase();
+}
+function hasPdf(part) {
+  const k = partPdfKey(part);
+  if (pdfMap.has(k) || pdfMap.has(String(part || "").trim().toLowerCase())) return true;
+  return (customPdfLinks[k] || []).length > 0;
+}
+function getPdfButtons(part) {
+  const k = partPdfKey(part);
+  const buttons = [];
+  if (pdfMap.has(k) || pdfMap.has(String(part || "").trim().toLowerCase())) {
+    buttons.push({ id: "__auto__", label: "PDF", kind: "auto", part: part });
+  }
+  (customPdfLinks[k] || []).forEach(l => {
+    buttons.push({ id: l.id, label: l.label || "PDF", kind: "custom", part, fileName: l.fileName, handleId: l.handleId });
+  });
+  return buttons;
+}
 async function openPDF(part) {
-  const h = pdfMap.get(String(part || "").trim().toLowerCase());
-  if (!h) { alert("No PDF for " + part); return; }
+  const k = partPdfKey(part);
+  const h = pdfMap.get(k) || pdfMap.get(String(part || "").trim().toLowerCase());
+  if (!h) {
+    const links = customPdfLinks[k] || [];
+    if (links.length) return openCustomPdf(links[0].id, part);
+    alert("No PDF for " + part);
+    return;
+  }
   try {
     const f = await h.getFile();
     window.open(URL.createObjectURL(f), "_blank");
   } catch (e) { alert("Could not open PDF"); }
 }
+async function openCustomPdf(linkId, part) {
+  if (linkId === "__auto__") return openPDF(part);
+  const k = partPdfKey(part);
+  const link = (customPdfLinks[k] || []).find(l => l.id === linkId);
+  if (!link) return alert("PDF link not found");
+  let handle = null;
+  if (link.handleId) {
+    try { handle = await idbGet(link.handleId); } catch (e) {}
+  }
+  if (!handle && link.fileName) {
+    const stem = String(link.fileName).replace(/\.pdf$/i, "").toLowerCase();
+    handle = pdfMap.get(stem) || pdfMap.get(String(link.fileName).toLowerCase());
+    if (!handle) {
+      for (const [name, h] of pdfMap.entries()) {
+        if (name === stem || name.includes(stem) || stem.includes(name)) { handle = h; break; }
+      }
+    }
+  }
+  if (!handle) return alert("PDF not available — link PDF folder or re-attach for “" + (link.label || "") + "”");
+  try {
+    const f = await handle.getFile();
+    window.open(URL.createObjectURL(f), "_blank");
+  } catch (e) { alert("Could not open PDF"); }
+}
+function persistCustomPdfs() {
+  localStorage.setItem("clip_custom_pdfs", JSON.stringify(customPdfLinks));
+}
+function openPdfLinkManager() {
+  document.getElementById("pdfLinkModal").classList.remove("hidden");
+  refreshPdfLinkPartSelect();
+  renderPdfLinkList(currentPdfLinkPart());
+  renderAllCustomPdfParts();
+}
+function closePdfLinkManager() {
+  document.getElementById("pdfLinkModal").classList.add("hidden");
+}
+function currentPdfLinkPart() {
+  const custom = (document.getElementById("pdfLinkPartCustom")?.value || "").trim();
+  if (custom) return custom;
+  return (document.getElementById("pdfLinkPart")?.value || "").trim();
+}
+function refreshPdfLinkPartSelect() {
+  const linkedKeys = Object.keys(customPdfLinks).filter(k => (customPdfLinks[k] || []).length);
+  const fromFloor = ongoing.map(o => o.partNo).filter(Boolean);
+  const parts = [...new Set([...fromFloor, ...linkedKeys])].sort((a, b) =>
+    String(a).localeCompare(String(b), undefined, { sensitivity: "base" })
+  );
+  const sel = document.getElementById("pdfLinkPart");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = `<option value="">— select part —</option>` + parts.map(p => {
+    const k = partPdfKey(p);
+    const n = (customPdfLinks[k] || []).length;
+    const tag = n ? ` (${n} link${n === 1 ? "" : "s"})` : "";
+    return `<option value="${String(p).replace(/"/g, "&quot;")}">${p}${tag}</option>`;
+  }).join("");
+  if (prev) sel.value = prev;
+}
+function renderAllCustomPdfParts() {
+  const el = document.getElementById("pdfLinkAllParts");
+  if (!el) return;
+  const keys = Object.keys(customPdfLinks).filter(k => (customPdfLinks[k] || []).length)
+    .sort((a, b) => a.localeCompare(b));
+  if (!keys.length) {
+    el.innerHTML = `<p class="text-xs text-slate-400">No custom links yet. Pick a part, name a button, enter the PDF file name from your linked folder.</p>`;
+    return;
+  }
+  el.innerHTML = `<p class="text-[10px] font-bold uppercase text-slate-400 mb-1">Parts with custom links</p>` +
+    keys.map(k => {
+      const n = customPdfLinks[k].length;
+      const labels = customPdfLinks[k].map(l => l.label).join(", ");
+      return `<button type="button" class="w-full text-left px-3 py-2 mb-1 rounded-xl border border-cream-200 hover:bg-lavender-50 text-sm"
+        onclick="selectPdfLinkPart('${String(k).replace(/'/g, "\\'")}')">
+        <span class="font-semibold text-slate-800">${k}</span>
+        <span class="text-xs text-lavender-700 font-bold ml-1">${n}</span>
+        <div class="text-[11px] text-slate-500 truncate">${labels}</div>
+      </button>`;
+    }).join("");
+}
+function selectPdfLinkPart(partOrKey) {
+  const c = document.getElementById("pdfLinkPartCustom");
+  if (c) c.value = partOrKey;
+  const sel = document.getElementById("pdfLinkPart");
+  if (sel) {
+    // try exact match on options
+    const opts = [...sel.options].map(o => o.value);
+    const hit = opts.find(v => partPdfKey(v) === partPdfKey(partOrKey));
+    if (hit) { sel.value = hit; if (c) c.value = ""; }
+  }
+  renderPdfLinkList(currentPdfLinkPart());
+}
+function renderPdfLinkList(part) {
+  const el = document.getElementById("pdfLinkList");
+  if (!el) return;
+  const k = partPdfKey(part);
+  if (!k) {
+    el.innerHTML = `<p class="text-slate-400 text-sm">Select a part above or type one to add links.</p>`;
+    return;
+  }
+  const links = customPdfLinks[k] || [];
+  const auto = pdfMap.has(k) || pdfMap.has(String(part || "").trim().toLowerCase());
+  let html = `<p class="text-xs text-slate-500 mb-2">Editing <strong>${part}</strong> · ${links.length} custom button(s)` +
+    (auto ? " · folder also has an auto “PDF” match" : "") + `</p>`;
+  if (!links.length) {
+    html += `<p class="text-slate-400 text-sm mb-2">No custom buttons on this part yet.</p>`;
+  } else {
+    html += links.map((l, i) =>
+      `<div class="flex items-center gap-2 py-2 border-b border-cream-100">` +
+      `<span class="btn-pdf btn-pdf-custom pointer-events-none">${l.label || "PDF"}</span>` +
+      `<span class="text-xs text-slate-500 flex-1 truncate" title="${l.fileName || ""}">${l.fileName || "(picked file)"}</span>` +
+      `<button type="button" class="text-xs font-bold text-rose-600" onclick="removeCustomPdfLink('${k.replace(/'/g, "\\'")}', ${i})">Remove</button>` +
+      `</div>`
+    ).join("");
+  }
+  el.innerHTML = html;
+  renderAllCustomPdfParts();
+  refreshPdfLinkPartSelect();
+}
+function onPdfLinkPartChange() {
+  const c = document.getElementById("pdfLinkPartCustom");
+  if (c) c.value = "";
+  renderPdfLinkList(currentPdfLinkPart());
+}
+async function addCustomPdfFromFolder() {
+  const part = currentPdfLinkPart();
+  if (!part) return alert("Select or type a part number");
+  const label = (document.getElementById("pdfLinkLabel")?.value || "").trim();
+  if (!label) return alert("Name the button (e.g. Setup, Rev B)");
+  let pick = (document.getElementById("pdfLinkFileName")?.value || "").trim();
+  if (!pick) {
+    return alert("Enter the PDF file name as it appears in your linked PDF folder (e.g. W475-6117-setup.pdf)");
+  }
+  if (!pdfDir) return alert("Link PDF Folder first (☰ → PDF folder)");
+  if (!pdfMap.size) await scanPdfs();
+  const names = [...pdfMap.keys()].sort();
+  const q = pick.trim().toLowerCase().replace(/\.pdf$/i, "");
+  let fileName = null;
+  if (pdfMap.has(q)) fileName = q;
+  else {
+    for (const name of names) {
+      if (name === q || name.includes(q) || q.includes(name)) { fileName = name; break; }
+    }
+  }
+  if (!fileName) {
+    return alert("No match for “" + pick + "” in the linked PDF folder.\n\nTip: file name only is fine (with or without .pdf). Folder must be linked and scanned.");
+  }
+  const k = partPdfKey(part);
+  if (!customPdfLinks[k]) customPdfLinks[k] = [];
+  customPdfLinks[k].push({
+    id: uid(),
+    label,
+    fileName: fileName.endsWith(".pdf") ? fileName : fileName + ".pdf",
+    handleId: null,
+  });
+  persistCustomPdfs();
+  document.getElementById("pdfLinkLabel").value = "";
+  document.getElementById("pdfLinkFileName").value = "";
+  renderPdfLinkList(part);
+  render();
+  toast(`Linked “${label}” → ${fileName}`);
+}
+async function addCustomPdfPickFile() {
+  const part = currentPdfLinkPart();
+  if (!part) return alert("Select or type a part number");
+  const label = (document.getElementById("pdfLinkLabel")?.value || "").trim();
+  if (!label) return alert("Name the button (e.g. Setup, Rev B)");
+  if (!window.showOpenFilePicker) return alert("Use Chrome/Edge");
+  try {
+    const [handle] = await window.showOpenFilePicker({
+      types: [{ description: "PDF", accept: { "application/pdf": [".pdf"] } }],
+      multiple: false,
+    });
+    const handleId = "cpdf_" + uid();
+    await idbSet(handleId, handle);
+    const k = partPdfKey(part);
+    if (!customPdfLinks[k]) customPdfLinks[k] = [];
+    customPdfLinks[k].push({ id: uid(), label, fileName: handle.name || "file.pdf", handleId });
+    persistCustomPdfs();
+    document.getElementById("pdfLinkLabel").value = "";
+    renderPdfLinkList(part);
+    render();
+    toast(`Linked “${label}” → ${handle.name}`);
+  } catch (e) {
+    if (e.name !== "AbortError") console.error(e);
+  }
+}
+function removeCustomPdfLink(partKey, index) {
+  if (!customPdfLinks[partKey]) return;
+  customPdfLinks[partKey].splice(index, 1);
+  if (!customPdfLinks[partKey].length) delete customPdfLinks[partKey];
+  persistCustomPdfs();
+  renderPdfLinkList(currentPdfLinkPart());
+  render();
+}
 window.openPDF = openPDF;
+window.openCustomPdf = openCustomPdf;
 window.hasPdf = hasPdf;
+window.getPdfButtons = getPdfButtons;
 
 function activeLineKeys() {
   return new Set([
@@ -1365,8 +1596,17 @@ function openTodo() {
     var total = groupList.length;
     var pdf = '';
     try {
-      if(window.opener && window.opener.hasPdf && window.opener.hasPdf(o.partNo))
+      if(window.opener && window.opener.getPdfButtons){
+        var btns = window.opener.getPdfButtons(o.partNo) || [];
+        pdf = btns.map(function(b){
+          var lab = String(b.label||'PDF').replace(/</g,'');
+          if(b.kind==='auto')
+            return '<button class="pdf" data-part="'+String(o.partNo||'').replace(/"/g,'&quot;')+'">'+lab+'</button>';
+          return '<button class="pdf pdf-custom" data-link="'+String(b.id||'')+'" data-part="'+String(o.partNo||'').replace(/"/g,'&quot;')+'">'+lab+'</button>';
+        }).join(' ');
+      } else if(window.opener && window.opener.hasPdf && window.opener.hasPdf(o.partNo)){
         pdf = '<button class="pdf" data-part="'+String(o.partNo||'').replace(/"/g,'&quot;')+'">PDF</button>';
+      }
     } catch(e){}
     var due = o.dueDate || 'no due';
     var showMoves = mode === 'manual' || mode === 'week';
@@ -1435,7 +1675,12 @@ function openTodo() {
     });
     list.querySelectorAll('.pdf').forEach(function(btn){
       btn.onclick = function(e){ e.stopPropagation();
-        try { if(window.opener && window.opener.openPDF) window.opener.openPDF(btn.getAttribute('data-part')); } catch(err){}
+        try {
+          var link = btn.getAttribute('data-link');
+          var part = btn.getAttribute('data-part');
+          if(link && window.opener && window.opener.openCustomPdf) window.opener.openCustomPdf(link, part);
+          else if(window.opener && window.opener.openPDF) window.opener.openPDF(part);
+        } catch(err){}
       };
     });
     list.querySelectorAll('.strike').forEach(function(btn){
@@ -1590,9 +1835,16 @@ function render() {
     const chips = Object.entries(o.scrap || {}).filter(([, n]) => n)
       .map(([ty, n]) => `<span class="scrap-chip">${ty} ${n}</span>`).join(" ") || (st ? st : "—");
     const overdue = o.dueDate && o.dueDate < t && rem > 0;
-    const pdf = hasPdf(o.partNo)
-      ? `<button type="button" class="btn-pdf" title="Open drawing" onclick="openPDF('${String(o.partNo).replace(/'/g, "\\'")}')">PDF</button>`
-      : "";
+    const pdfBtns = getPdfButtons(o.partNo).map(b => {
+      const lab = String(b.label || "PDF").replace(/</g, "");
+      const safePart = String(o.partNo || "").replace(/'/g, "\\'");
+      const safeId = String(b.id || "").replace(/'/g, "\\'");
+      if (b.kind === "auto") {
+        return `<button type="button" class="btn-pdf" title="Open drawing" onclick="openPDF('${safePart}')">${lab}</button>`;
+      }
+      return `<button type="button" class="btn-pdf btn-pdf-custom" title="${lab}" onclick="openCustomPdf('${safeId}','${safePart}')">${lab}</button>`;
+    }).join(" ");
+    const pdf = pdfBtns;
     return `<tr class="${o.priority ? "priority-row" : ""} ${overdue ? "overdue-row" : ""} ${o.cleaned ? "cleaned-row" : ""}">
         <td><button class="btn-action btn-prio btn-trendy" onclick="prioritize(${i})">${o.priority ? "★" : "☆"}</button></td>
         <td><input type="checkbox" ${o.qc ? "checked" : ""} onchange="toggleQc(${i})" title="QC" /></td>

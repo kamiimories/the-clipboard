@@ -1166,8 +1166,10 @@ function openTodo() {
   .item.cleaned-item.selected{background:#134e4a;border-color:#34d399;box-shadow:0 0 0 2px #34d39966}
 
   .item{
-    animation: todoIn .28s ease-out both;
     transition: transform .2s ease, box-shadow .2s ease, opacity .25s ease, background .2s ease, border-color .2s ease;
+  }
+  .item.fresh{
+    animation: todoIn .28s ease-out both;
   }
   .item.dragging{
     opacity: .55;
@@ -1305,7 +1307,8 @@ function openTodo() {
     document.getElementById('modeHint').textContent =
       m==='manual' ? 'Full list order' :
       m==='week' ? 'Reorder within each week' : 'Priority, then due date';
-    render();
+    forcePaint = true;
+    render(true);
   }
   function resetManual(){
     if(!confirm('Clear saved order and re-seed from due date?')) return;
@@ -1321,6 +1324,9 @@ function openTodo() {
   /** Move within full list, or only among same-week siblings when mode is week */
   var flashId = null;
   var prevMeta = {};
+  var lastSig = "";
+  var knownIds = {};
+  var forcePaint = true;
   function moveItem(id, dir){
     var data = orderedData();
     var ids = data.map(function(o){ return o.id; });
@@ -1342,7 +1348,8 @@ function openTodo() {
     if(mode === 'due') mode = 'manual';
     localStorage.setItem('clip_todoMode', mode);
     flashId = id;
-    render();
+    forcePaint = true;
+    render(true);
   }
   function canMove(o, index, groupList, dir){
     if(mode === 'due') return false;
@@ -1379,8 +1386,14 @@ function openTodo() {
       + moves + pdf
       + '<button class="strike" data-id="'+o.id+'">QC</button></div>';
   }
-  function render(){
+  function render(force){
     var data = sorted();
+    var sig = data.map(function(o){
+      return [o.id, o.dueDate||'', o.priority?1:0, o.rem, o.cleaned?1:0, o.po||'', o.partNo||''].join(':');
+    }).join('|') + '#' + mode + '#' + (selectedId||'');
+    if(!force && !forcePaint && !flashId && sig === lastSig) return; // no blink when nothing changed
+    lastSig = sig;
+    forcePaint = false;
     var list = document.getElementById('list');
     var tot = data.reduce(function(s,o){ return s + (o.rem!=null?o.rem:(o.qty||0)); }, 0);
     var tt = document.getElementById('todoTotal');
@@ -1408,6 +1421,18 @@ function openTodo() {
     } else {
       list.innerHTML = data.map(function(o,i){ return itemHtml(o,i,data); }).join('');
     }
+    // Entrance animation only for newly appeared ids
+    list.querySelectorAll('.item').forEach(function(el){
+      var id = el.dataset.id;
+      if(id && !knownIds[id]){
+        el.classList.add('fresh');
+        knownIds[id] = true;
+      }
+    });
+    // Drop ids that left
+    Object.keys(knownIds).forEach(function(id){
+      if(!data.some(function(o){ return o.id === id; })) delete knownIds[id];
+    });
     list.querySelectorAll('.pdf').forEach(function(btn){
       btn.onclick = function(e){ e.stopPropagation();
         try { if(window.opener && window.opener.openPDF) window.opener.openPDF(btn.getAttribute('data-part')); } catch(err){}
@@ -1493,7 +1518,7 @@ function openTodo() {
     });
   }
   setMode(mode);
-  setInterval(function(){ render(); }, 2500);
+  setInterval(function(){ render(false); }, 3000);
   <\/script></body></html>`;
   w.document.write(html);
   w.document.close();

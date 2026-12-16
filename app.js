@@ -51,6 +51,15 @@ function toggleMoreMenu(e) {
 const PATCH_NOTES = [
   {
     date: "2026-12-16",
+    title: "To-Do motion",
+    items: [
+      "Reorder animations when dragging or using ↑↓",
+      "QC completion slides the row out",
+      "Soft bump when due date, priority, or qty changes on the parent list",
+    ],
+  },
+  {
+    date: "2026-12-16",
     title: "Sync badges & What's new",
     items: [
       "Sync from Bruno shows a ↻ counter chip on updated POs (qty, due, priority, etc.)",
@@ -1155,6 +1164,49 @@ function openTodo() {
   .clean-badge{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:6px;font-size:10px;font-weight:800;letter-spacing:.04em;background:#059669;color:#ecfdf5;vertical-align:middle}
   .item.cleaned-item{border-color:#10b98188;background:#0f2e28}
   .item.cleaned-item.selected{background:#134e4a;border-color:#34d399;box-shadow:0 0 0 2px #34d39966}
+
+  .item{
+    animation: todoIn .28s ease-out both;
+    transition: transform .2s ease, box-shadow .2s ease, opacity .25s ease, background .2s ease, border-color .2s ease;
+  }
+  .item.dragging{
+    opacity: .55;
+    transform: scale(1.02);
+    box-shadow: 0 8px 24px rgba(0,0,0,.35);
+    z-index: 2;
+  }
+  .item.over{
+    outline: 2px solid #8B7AE8;
+    transform: translateY(2px);
+  }
+  .item.flash-move{
+    animation: todoFlash .55s ease;
+  }
+  .item.leaving{
+    animation: todoOut .32s ease forwards;
+    pointer-events: none;
+  }
+  .item.bump{
+    animation: todoBump .4s ease;
+  }
+  @keyframes todoIn{
+    from{opacity:0; transform: translateY(8px) scale(.98);}
+    to{opacity:1; transform: none;}
+  }
+  @keyframes todoOut{
+    to{opacity:0; transform: translateX(24px) scale(.96); height:0; margin:0; padding-top:0; padding-bottom:0; overflow:hidden;}
+  }
+  @keyframes todoFlash{
+    0%{ box-shadow: 0 0 0 0 rgba(139,122,232,.5); }
+    40%{ box-shadow: 0 0 0 6px rgba(139,122,232,.25); background:#322a55; }
+    100%{ box-shadow: 0 0 0 0 transparent; }
+  }
+  @keyframes todoBump{
+    0%{ transform: scale(1); }
+    35%{ transform: scale(1.03); }
+    100%{ transform: scale(1); }
+  }
+  .week{ animation: todoIn .25s ease both; }
 </style></head><body>
   <h1>To-Do <span id="todoTotal" style="font-size:14px;color:#a8a6b8;font-weight:600"></span></h1>
   <p class="hint">Tap a row to highlight it. QC-checked items stay on Clipboard but hide here.<br>
@@ -1267,6 +1319,8 @@ function openTodo() {
     setMode(mode === 'due' ? 'manual' : mode);
   }
   /** Move within full list, or only among same-week siblings when mode is week */
+  var flashId = null;
+  var prevMeta = {};
   function moveItem(id, dir){
     var data = orderedData();
     var ids = data.map(function(o){ return o.id; });
@@ -1287,6 +1341,7 @@ function openTodo() {
     saveOrder(ids);
     if(mode === 'due') mode = 'manual';
     localStorage.setItem('clip_todoMode', mode);
+    flashId = id;
     render();
   }
   function canMove(o, index, groupList, dir){
@@ -1360,8 +1415,15 @@ function openTodo() {
     });
     list.querySelectorAll('.strike').forEach(function(btn){
       btn.onclick = function(e){ e.stopPropagation();
-        try { if(window.opener && window.opener.markQcById) window.opener.markQcById(btn.getAttribute('data-id')); } catch(err){}
-        setTimeout(render, 100);
+        var row = btn.closest('.item');
+        var id = btn.getAttribute('data-id');
+        try { if(window.opener && window.opener.markQcById) window.opener.markQcById(id); } catch(err){}
+        if(row){
+          row.classList.add('leaving');
+          setTimeout(function(){ render(); }, 300);
+        } else {
+          setTimeout(render, 100);
+        }
       };
     });
     list.querySelectorAll('[data-up]').forEach(function(btn){
@@ -1377,14 +1439,30 @@ function openTodo() {
         render();
       };
     });
+    if(flashId){
+      var flashEl = list.querySelector('.item[data-id="'+flashId+'"]');
+      if(flashEl) flashEl.classList.add('flash-move');
+      flashId = null;
+    }
+    // Priority / due change bump (compare to previous snapshot)
+    list.querySelectorAll('.item').forEach(function(el){
+      var id = el.dataset.id;
+      var o = data.find(function(x){ return x.id === id; });
+      if(!o) return;
+      var key = (o.dueDate||'')+'|'+(o.priority?'1':'0')+'|'+(o.rem!=null?o.rem:'');
+      if(prevMeta[id] && prevMeta[id] !== key){
+        el.classList.add('bump');
+      }
+      prevMeta[id] = key;
+    });
     var dragId = null;
     list.querySelectorAll('.item').forEach(function(el){
       el.ondragstart = function(e){
         if(mode === 'due'){ e.preventDefault(); return; }
         dragId = el.dataset.id;
-        el.style.opacity = '0.6';
+        el.classList.add('dragging');
       };
-      el.ondragend = function(){ el.style.opacity = '1'; };
+      el.ondragend = function(){ el.classList.remove('dragging'); };
       el.ondragover = function(e){
         e.preventDefault();
         if(mode === 'week' && dragId){
@@ -1409,6 +1487,7 @@ function openTodo() {
         saveOrder(ids);
         if(mode === 'due') mode = 'manual';
         localStorage.setItem('clip_todoMode', mode);
+        flashId = dragId;
         render();
       };
     });

@@ -98,3 +98,17 @@ html.dark .tracker-table td { background: rgba(30,30,42,0.85); border-color: rgb
 
 /* Cleaned row cue */
 .cleaned-row td { background: rgba(16, 185, 129, 0.06); }
+
+.sync-chip {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  vertical-align: middle;
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #c4b5fd;
+  cursor: help;
+}

@@ -365,8 +365,16 @@ function mergeImportedRows(rows, mode = "add") {
         if ((r.orderDate || "") && r.orderDate !== match.orderDate) { match.orderDate = r.orderDate; changes.push("orderDate"); }
         if (!!r.priority !== !!match.priority) { match.priority = !!r.priority; changes.push("pri"); }
         if ((r.designation || "") && r.designation !== match.designation) { match.designation = r.designation; changes.push("desig"); }
-        if (changes.length) { updated++; updatedList.push(po + " / " + partNo + " (" + changes.join(",") + ")"); }
-        else { skipped++; skippedList.push(po + "/" + partNo); }
+        if (changes.length) {
+          match.syncUpdates = (match.syncUpdates || 0) + 1;
+          match.lastSyncAt = today();
+          match.lastSyncFields = changes.slice();
+          updated++;
+          updatedList.push(po + " / " + partNo + " (" + changes.join(",") + ") ·×" + match.syncUpdates);
+        } else {
+          skipped++;
+          skippedList.push(po + "/" + partNo);
+        }
       } else {
         skipped++; skippedList.push(po + "/" + partNo);
       }
@@ -1424,7 +1432,7 @@ function render() {
         <td class="font-semibold whitespace-nowrap text-xs">${rem}<span class="text-slate-400">/${o.originalQty||0}</span></td>
         <td class="whitespace-nowrap"><span class="text-xs font-medium">${o.partNo || ""}</span> ${pdf}</td>
         <td><input type="text" class="px-1 py-0.5 rounded border text-xs w-20" value="${String(o.designation||"").replace(/"/g,"&quot;")}" onchange="updateOngoingField(${i},'designation',this.value)" /></td>
-        <td><input type="text" class="px-1 py-0.5 rounded border text-xs w-24 font-semibold" value="${String(o.po||"").replace(/"/g,"&quot;")}" onchange="updateOngoingField(${i},'po',this.value)" /></td>
+        <td class="whitespace-nowrap"><input type="text" class="px-1 py-0.5 rounded border text-xs w-24 font-semibold" value="${String(o.po||"").replace(/"/g,"&quot;")}" onchange="updateOngoingField(${i},'po',this.value)" />${(o.syncUpdates||0) > 0 ? `<span class="sync-chip" title="Updated from Bruno ${o.syncUpdates} time(s)${o.lastSyncFields&&o.lastSyncFields.length ? ': '+o.lastSyncFields.join(', ') : ''}${o.lastSyncAt ? ' · '+o.lastSyncAt : ''}">↻ ${o.syncUpdates}</span>` : ""}</td>
         <td class="text-[10px] max-w-[120px]">${chips}</td>
         <td class="whitespace-nowrap">
           <button class="btn-action btn-ship btn-trendy text-[10px]" onclick="openShip(${i})" ${rem <= 0 ? "disabled" : ""}>Queue</button>

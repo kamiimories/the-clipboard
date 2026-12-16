@@ -46,6 +46,71 @@ function toggleMoreMenu(e) {
   if (!m) return;
   m.classList.toggle("hidden");
 }
+
+/** Patch notes shown under ☰ → What's new? (newest first) */
+const PATCH_NOTES = [
+  {
+    date: "2026-12-16",
+    title: "Sync badges & What's new",
+    items: [
+      "Sync from Bruno shows a ↻ counter chip on updated POs (qty, due, priority, etc.)",
+      "☰ menu → What's new? for dated patch notes",
+    ],
+  },
+  {
+    date: "2026-12-15",
+    title: "Header, To-Do & polish",
+    items: [
+      "Compact header: Add New Orders, To-Do, Calendar, Search + hamburger for the rest",
+      "Suite links to Bruno / Dock / Clipboard GitHub Pages",
+      "To-Do: click-to-highlight, week-mode reorder, clearer CLEANED badge",
+      "PDF button styled as a teal chip on Ongoing",
+      "Records search (no more long Known POs wall)",
+      "Scrap/ship use stable order IDs (fixes wrong-order scrap)",
+      "↑ Top button fixed",
+    ],
+  },
+  {
+    date: "2026-12-15",
+    title: "Scrap ledger & export",
+    items: [
+      "Scrap log with search, edit, CSV export/import",
+      "Return from queue keeps scrap",
+      "Ship queue export includes scrap total / detail / remaining",
+      "Unload clipboard, full month calendar",
+    ],
+  },
+  {
+    date: "2026-12-04",
+    title: "Import & uniqueness",
+    items: [
+      "Skip history on import (completed PO+Part not re-added)",
+      "Normalized PO+Part matching (BK2GL / spacing)",
+      "Group by week on Ongoing table",
+    ],
+  },
+];
+
+function openWhatsNew() {
+  const body = document.getElementById("whatsNewBody");
+  if (!body) return;
+  body.innerHTML = PATCH_NOTES.map(p => `
+    <article class="rounded-2xl border border-cream-200 bg-white/70 p-4">
+      <div class="flex items-baseline justify-between gap-2 mb-2">
+        <h4 class="font-display font-bold text-slate-900">${p.title}</h4>
+        <time class="text-[11px] font-semibold text-lavender-700 whitespace-nowrap">${p.date}</time>
+      </div>
+      <ul class="list-disc pl-4 space-y-1 text-slate-600 text-xs leading-relaxed">
+        ${p.items.map(i => `<li>${i}</li>`).join("")}
+      </ul>
+    </article>
+  `).join("");
+  document.getElementById("whatsNewModal").classList.remove("hidden");
+}
+function closeWhatsNew() {
+  document.getElementById("whatsNewModal").classList.add("hidden");
+}
+
 function closeMoreMenu() {
   const m = document.getElementById("moreMenu");
   if (m) m.classList.add("hidden");

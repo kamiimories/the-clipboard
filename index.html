@@ -143,6 +143,7 @@
             <div class="my-1 border-t border-cream-200"></div>
             <p class="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Tools</p>
             <button type="button" id="undoBtn" onclick="undo()" disabled class="menu-item">Undo <span id="undoCount" class="text-lavender-600"></span></button>
+            <button type="button" onclick="openWhatsNew(); closeMoreMenu()" class="menu-item">What's new?</button>
             <button type="button" onclick="openScrapLedger(); closeMoreMenu()" class="menu-item">Scrap log</button>
             <button type="button" onclick="openRecords(); closeMoreMenu()" class="menu-item">Records</button>
             <button type="button" onclick="downloadOngoingCsv(); closeMoreMenu()" class="menu-item">Export CSV</button>
@@ -216,6 +217,18 @@
     </div>
   </div>
   <input type="file" id="scrapCsvPicker" accept=".csv,text/csv,text/plain" class="hidden" />
+    <div id="whatsNewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+    <div class="glass-card w-full max-w-lg rounded-3xl p-6 border border-lavender-200/70 max-h-[85vh] overflow-auto">
+      <div class="flex justify-between items-start gap-3 mb-4">
+        <div>
+          <h3 class="font-display font-extrabold text-xl">What's new?</h3>
+          <p class="text-xs text-slate-500">Clipboard patch notes</p>
+        </div>
+        <button type="button" onclick="closeWhatsNew()" class="text-slate-400 text-2xl leading-none px-1">&times;</button>
+      </div>
+      <div id="whatsNewBody" class="space-y-4 text-sm"></div>
+    </div>
+  </div>
   <button type="button" id="goTopBtn" onclick="goToTop()" class="fixed bottom-5 right-5 z-[60] btn-trendy px-4 py-2.5 rounded-full text-xs font-bold bg-lavender-600 text-white shadow-lg border border-lavender-400">↑ Top</button>
   <script src="app.js"></script>
 </body>

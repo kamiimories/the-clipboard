@@ -52,6 +52,15 @@ function toggleMoreMenu(e) {
 /** Patch notes shown under ☰ → What's new? (newest first) */
 const PATCH_NOTES = [
   {
+    date: "2026-12-17",
+    title: "To-Do totals & queue scrap",
+    items: [
+      "To-Do shows remaining / total qty (same idea as Ongoing)",
+      "Shipping Queue shows scrap chips + qty / original so scrap stays visible after leaving Ongoing",
+      "Scrap Log (☰) remains the permanent lookup by PO",
+    ],
+  },
+  {
     date: "2026-12-16",
     title: "Custom PDF buttons",
     items: [
@@ -1395,6 +1404,10 @@ function openTodo() {
   .clean-badge{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:6px;font-size:10px;font-weight:800;letter-spacing:.04em;background:#059669;color:#ecfdf5;vertical-align:middle}
   .item.cleaned-item{border-color:#10b98188;background:#0f2e28}
   .item.cleaned-item.selected{background:#134e4a;border-color:#34d399;box-shadow:0 0 0 2px #34d39966}
+  .scrap-pill{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;background:#7f1d1d;color:#fecaca;border:1px solid #b91c1c;vertical-align:middle}
+  .scrap-detail{display:none;margin-top:6px;padding:8px 10px;border-radius:10px;background:#2a1520;border:1px solid #7f1d1d55;font-size:11px;color:#fecaca;line-height:1.45}
+  .item.selected .scrap-detail{display:block}
+  .scrap-detail span{display:inline-block;margin:2px 6px 2px 0;padding:2px 7px;border-radius:6px;background:#450a0a;font-weight:700}
 
   .item{
     transition: transform .2s ease, box-shadow .2s ease, opacity .25s ease, background .2s ease, border-color .2s ease;
@@ -1621,15 +1634,23 @@ function openTodo() {
     var sel = selectedId === o.id ? ' selected' : '';
     return '<div class="item'+(o.priority?' pri':'')+sel+(o.cleaned?' cleaned-item':'')+'" draggable="'+(showMoves?'true':'false')+'" data-id="'+o.id+'" data-week="'+weekKey(o.dueDate).replace(/"/g,'&quot;')+'">'
       + num + handle
-      + '<div class="main"><div class="title">'+(o.priority?'★ ':'')+(o.rem!=null?o.rem:o.qty||'')+' × '+String(o.partNo||'')+'</div>'
-      + '<div class="meta">'+String(o.designation||'')+' · '+String(o.po||'')+' · due '+due+(o.cleaned?' <span class="clean-badge">CLEANED</span>':'')+'</div></div>'
+      + '<div class="main"><div class="title">'+(o.priority?'★ ':'')+(o.rem!=null?o.rem:o.qty||'')+'<span style="color:#6e6c7e;font-weight:600;font-size:12px"> / '+(o.total!=null?o.total:(o.originalQty||o.rem||o.qty||0))+'</span> × '+String(o.partNo||'')
+        +(o.scrapTot?(' <span class="scrap-pill" title="Scrap total">scrap '+o.scrapTot+'</span>'):'')
+        +'</div>'
+      + '<div class="meta">'+String(o.designation||'')+' · '+String(o.po||'')+' · due '+due+(o.cleaned?' <span class="clean-badge">CLEANED</span>':'')+'</div>'
+      +(o.scrapTot?(function(){
+          var parts=[];
+          if(o.scrap){ Object.keys(o.scrap).forEach(function(ty){ var n=o.scrap[ty]; if(n) parts.push('<span>'+ty+' · '+n+'</span>'); }); }
+          return '<div class="scrap-detail"><strong>Scrap breakdown</strong><br>'+(parts.length?parts.join(''):('Total '+o.scrapTot))+'</div>';
+        })():'')
+      +'</div>'
       + moves + pdf
       + '<button class="strike" data-id="'+o.id+'">QC</button></div>';
   }
   function render(force){
     var data = sorted();
     var sig = data.map(function(o){
-      return [o.id, o.dueDate||'', o.priority?1:0, o.rem, o.cleaned?1:0, o.po||'', o.partNo||''].join(':');
+      return [o.id, o.dueDate||'', o.priority?1:0, o.rem, o.cleaned?1:0, o.po||'', o.partNo||'', o.scrapTot||0, JSON.stringify(o.scrap||{})].join(':');
     }).join('|') + '#' + mode + '#' + (selectedId||'');
     if(!force && !forcePaint && !flashId && sig === lastSig) return; // no blink when nothing changed
     lastSig = sig;
@@ -1773,7 +1794,14 @@ window.getTodoData = function () {
     .filter(function (o) { return remaining(o) > 0 && !o.qc; })
     .map(function (o) {
       if (!o.id) o.id = uid();
-      return Object.assign({}, o, { rem: remaining(o) });
+      const st = scrapTotal(o);
+      const scrap = o.scrap && typeof o.scrap === "object" ? Object.assign({}, o.scrap) : {};
+      return Object.assign({}, o, {
+        rem: remaining(o),
+        total: o.originalQty || 0,
+        scrapTot: st,
+        scrap: scrap,
+      });
     });
 };
 window.markQcById = function (id) {
@@ -1794,7 +1822,10 @@ function render() {
   document.getElementById("sOpen").textContent = ongoing.filter(o => remaining(o) > 0).length;
   document.getElementById("sOver").textContent = ongoing.filter(o => remaining(o) > 0 && o.dueDate && o.dueDate < t).length;
   document.getElementById("sQueue").textContent = queue.length;
-  document.getElementById("sScrap").textContent = ongoing.filter(o => scrapTotal(o) > 0).length;
+  document.getElementById("sScrap").textContent = (
+    ongoing.filter(o => scrapTotal(o) > 0).length +
+    queue.filter(q => q.scrap && Object.values(q.scrap).some(n => n > 0)).length
+  );
 
   // Weekly ship-by strip
   const strip = document.getElementById("shipByStrip");
@@ -1886,18 +1917,26 @@ function render() {
     return JSON.stringify(q).toLowerCase().includes(search);
   });
   if (!qrows.length) {
-    qt.innerHTML = `<tr><td colspan="8" class="text-center text-slate-400 py-6">Empty</td></tr>`;
+    qt.innerHTML = `<tr><td colspan="9" class="text-center text-slate-400 py-6">Empty</td></tr>`;
   } else {
-    qt.innerHTML = qrows.map(({ q, i }) => `<tr>
+    qt.innerHTML = qrows.map(({ q, i }) => {
+      const st = q.scrap ? Object.values(q.scrap).reduce((s, n) => s + (n || 0), 0) : 0;
+      const chips = q.scrap
+        ? Object.entries(q.scrap).filter(([, n]) => n).map(([ty, n]) => `<span class="scrap-chip">${ty} ${n}</span>`).join(" ")
+        : "";
+      const orig = q.originalQty != null ? q.originalQty : "";
+      return `<tr>
       <td>${q.dueDate || ""}</td>
       <td>${q.designation || ""}</td>
       <td>${q.partNo || ""}</td>
-      <td class="font-semibold">${q.qty}</td>
+      <td class="font-semibold whitespace-nowrap">${q.qty}${orig !== "" ? `<span class="text-slate-400 text-xs"> / ${orig}</span>` : ""}</td>
       <td>${q.po || ""}</td>
+      <td class="text-[10px]">${st ? chips || st : "—"}</td>
       <td><button class="btn-action btn-ship btn-trendy" onclick="shipFromQueue(${i})">Ship</button></td>
       <td><button class="btn-action btn-send btn-trendy" onclick="returnFromQueue(${i})">Return</button></td>
       <td><button class="btn-action btn-delete btn-trendy" onclick="removeFromQueue(${i})">Remove</button></td>
-    </tr>`).join("");
+    </tr>`;
+    }).join("");
   }
 
   updateUndo();

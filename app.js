@@ -1570,13 +1570,13 @@ function openTodo() {
       ban.textContent = 'Manual order — priority stays on top. Drag ⋮⋮ or ↑↓ under that. Tap a row to highlight.';
     } else if(m === 'week'){
       ban.className = 'banner show';
-      ban.textContent = 'By week — priority on top in each week. Reorder with ↑↓ or drag. Tap a row to highlight.';
+      ban.textContent = 'By week — ★ Priority group first, then weeks. Reorder with ↑↓ or drag. Tap a row to highlight.';
     } else {
       ban.className = 'banner';
     }
     document.getElementById('modeHint').textContent =
       m==='manual' ? 'Priority on top · then your order' :
-      m==='week' ? 'Priority on top within each week' : 'Priority, then due date';
+      m==='week' ? 'Priority group, then by week' : 'Priority, then due date';
     forcePaint = true;
     render(true);
   }
@@ -1603,11 +1603,18 @@ function openTodo() {
     var i = ids.indexOf(id);
     if(i < 0) return;
     if(mode === 'week'){
-      var wk = weekKey(data[i].dueDate);
+      var isPri = !!data[i].priority;
       var j = i + dir;
-      while(j >= 0 && j < data.length && weekKey(data[j].dueDate) !== wk) j += dir;
-      if(j < 0 || j >= data.length) return;
-      if(weekKey(data[j].dueDate) !== wk) return;
+      if(isPri){
+        // stay within priority group
+        while(j >= 0 && j < data.length && !data[j].priority) j += dir;
+        if(j < 0 || j >= data.length || !data[j].priority) return;
+      } else {
+        var wk = weekKey(data[i].dueDate);
+        while(j >= 0 && j < data.length && (data[j].priority || weekKey(data[j].dueDate) !== wk)) j += dir;
+        if(j < 0 || j >= data.length) return;
+        if(data[j].priority || weekKey(data[j].dueDate) !== wk) return;
+      }
       var t = ids[i]; ids[i] = ids[j]; ids[j] = t;
     } else {
       var j2 = i + dir;
@@ -1658,7 +1665,7 @@ function openTodo() {
     var handle = showMoves ? '<span class="handle" title="Drag">⋮⋮</span>' : '';
     var num = showMoves ? '<span class="num">'+(index+1)+'</span>' : '';
     var sel = selectedId === o.id ? ' selected' : '';
-    return '<div class="item'+(o.priority?' pri':'')+sel+(o.cleaned?' cleaned-item':'')+'" draggable="'+(showMoves?'true':'false')+'" data-id="'+o.id+'" data-week="'+weekKey(o.dueDate).replace(/"/g,'&quot;')+'">'
+    return '<div class="item'+(o.priority?' pri':'')+sel+(o.cleaned?' cleaned-item':'')+'" draggable="'+(showMoves?'true':'false')+'" data-id="'+o.id+'" data-pri="'+(o.priority?'1':'0')+'" data-week="'+weekKey(o.dueDate).replace(/"/g,'&quot;')+'">'
       + num + handle
       + '<div class="main"><div class="title">'+(o.priority?'★ ':'')+(o.rem!=null?o.rem:o.qty||'')+'<span style="color:#6e6c7e;font-weight:600;font-size:12px"> / '+(o.total!=null?o.total:(o.originalQty||o.rem||o.qty||0))+'</span> × '+String(o.partNo||'')
         +(o.scrapTot?(' <span class="scrap-pill" title="Scrap total">scrap '+o.scrapTot+'</span>'):'')
@@ -1690,22 +1697,30 @@ function openTodo() {
       return;
     }
     if(mode === 'week'){
+      // Priority group always first (above all weeks), then remaining by week
+      var pri = data.filter(function(o){ return !!o.priority; });
+      var rest = data.filter(function(o){ return !o.priority; });
       var groups = {};
-      data.forEach(function(o){
+      rest.forEach(function(o){
         var w = weekKey(o.dueDate);
         if(!groups[w]) groups[w] = [];
         groups[w].push(o);
       });
-      Object.keys(groups).forEach(function(w){ groups[w] = pinPriority(groups[w]); });
       var keys = Object.keys(groups).sort(function(a,b){
         var ka = groups[a][0] ? weekSort(groups[a][0].dueDate) : '9999';
         var kb = groups[b][0] ? weekSort(groups[b][0].dueDate) : '9999';
         return ka.localeCompare(kb);
       });
-      list.innerHTML = keys.map(function(w){
+      var html = '';
+      if(pri.length){
+        html += '<div class="week week-priority">★ Priority · '+pri.length+'</div>'
+          + pri.map(function(o,i){ return itemHtml(o,i,pri); }).join('');
+      }
+      html += keys.map(function(w){
         return '<div class="week">'+w+' · '+groups[w].length+'</div>'
           + groups[w].map(function(o,i){ return itemHtml(o,i,groups[w]); }).join('');
       }).join('');
+      list.innerHTML = html || '<div class="empty">No open orders.</div>';
     } else {
       list.innerHTML = data.map(function(o,i){ return itemHtml(o,i,data); }).join('');
     }
@@ -1785,7 +1800,11 @@ function openTodo() {
         e.preventDefault();
         if(mode === 'week' && dragId){
           var src = list.querySelector('.item[data-id="'+dragId+'"]');
-          if(src && src.dataset.week !== el.dataset.week) return;
+          if(src){
+            if(src.dataset.pri === '1' || el.dataset.pri === '1'){
+              if(src.dataset.pri !== el.dataset.pri) return; // priority group only with priority
+            } else if(src.dataset.week !== el.dataset.week) return;
+          }
         }
         el.classList.add('over');
       };
@@ -1795,7 +1814,11 @@ function openTodo() {
         if(!dragId || dragId === el.dataset.id) return;
         if(mode === 'week'){
           var src = list.querySelector('.item[data-id="'+dragId+'"]');
-          if(src && src.dataset.week !== el.dataset.week) return; // only within week
+          if(src){
+            if(src.dataset.pri === '1' || el.dataset.pri === '1'){
+              if(src.dataset.pri !== el.dataset.pri) return;
+            } else if(src.dataset.week !== el.dataset.week) return;
+          }
         }
         var data = orderedData();
         var ids = data.map(function(o){ return o.id; });

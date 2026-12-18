@@ -1396,7 +1396,27 @@ function openTodo() {
   .moves{display:flex;flex-direction:column;gap:2px}
   .moves button{border:0;border-radius:6px;width:28px;height:22px;font-size:11px;font-weight:800;cursor:pointer;background:#3f3f50;color:#e2e0ea}
   .moves button:disabled{opacity:.35;cursor:default}
-  .pdf{border:0;border-radius:8px;padding:6px 8px;font-weight:700;font-size:11px;cursor:pointer;background:#134e4a;color:#99f6e4}
+  .pdf{
+    border:0;border-radius:8px;padding:3px 8px;font-weight:800;font-size:10px;letter-spacing:.02em;cursor:pointer;
+    background:linear-gradient(135deg,#0f766e,#0d9488);color:#ecfdf5;border:1px solid #2dd4bf;
+    box-shadow:0 1px 2px rgba(15,118,110,.35);flex-shrink:0;
+  }
+  .pdf:hover{filter:brightness(1.1)}
+  .pdf-custom{
+    background:linear-gradient(135deg,#5b4bb7,#7c6be0)!important;border:1px solid #c4b5fd!important;
+    color:#faf5ff!important;
+  }
+  /* Stay readable on selected / priority highlight */
+  .item.selected .pdf,
+  .item.pri.selected .pdf{
+    background:#0d9488!important;border:1px solid #5eead4!important;color:#fff!important;
+    box-shadow:0 0 0 1px rgba(94,234,212,.35);
+  }
+  .item.selected .pdf-custom,
+  .item.pri.selected .pdf-custom{
+    background:#6d28d9!important;border:1px solid #e9d5ff!important;color:#fff!important;
+    box-shadow:0 0 0 1px rgba(233,213,255,.4);
+  }
   .strike{border:0;border-radius:8px;padding:6px 8px;font-weight:700;font-size:11px;cursor:pointer;background:#3f3f50;color:#e2e0ea}
   .empty{color:#6e6c7e;padding:24px 8px;text-align:center;font-size:13px}
   .banner{background:#2a2438;border:1px solid #8B7AE855;border-radius:10px;padding:8px 10px;font-size:11px;color:#c4b5fd;margin-bottom:10px;display:none}
@@ -1510,6 +1530,12 @@ function openTodo() {
     saveOrder(ids);
     return ids;
   }
+  /** Priority always floats to top; keeps relative order within each group */
+  function pinPriority(list){
+    var hi = [], lo = [];
+    list.forEach(function(o){ (o.priority ? hi : lo).push(o); });
+    return hi.concat(lo);
+  }
   function orderedData(){
     var data = load().filter(function(o){ return o && o.id; });
     var ids = syncManualOrder(data);
@@ -1518,11 +1544,11 @@ function openTodo() {
     var out = [];
     ids.forEach(function(id){ if(map[id]) out.push(map[id]); });
     data.forEach(function(o){ if(out.indexOf(o) < 0) out.push(o); });
-    return out;
+    return pinPriority(out);
   }
   function sorted(){
     if(mode === 'manual' || mode === 'week'){
-      // week mode also uses saved order so within-week reorder sticks
+      // saved order, but priority rows always on top (and on top within each week)
       return orderedData();
     }
     var data = load().filter(function(o){ return o && o.id; }).slice();
@@ -1541,16 +1567,16 @@ function openTodo() {
     var ban = document.getElementById('manualBanner');
     if(m === 'manual'){
       ban.className = 'banner show';
-      ban.textContent = 'Manual order — drag ⋮⋮ or use ↑↓. Tap a row to highlight.';
+      ban.textContent = 'Manual order — priority stays on top. Drag ⋮⋮ or ↑↓ under that. Tap a row to highlight.';
     } else if(m === 'week'){
       ban.className = 'banner show';
-      ban.textContent = 'By week — reorder inside a week with ↑↓ or drag. Tap a row to highlight.';
+      ban.textContent = 'By week — priority on top in each week. Reorder with ↑↓ or drag. Tap a row to highlight.';
     } else {
       ban.className = 'banner';
     }
     document.getElementById('modeHint').textContent =
-      m==='manual' ? 'Full list order' :
-      m==='week' ? 'Reorder within each week' : 'Priority, then due date';
+      m==='manual' ? 'Priority on top · then your order' :
+      m==='week' ? 'Priority on top within each week' : 'Priority, then due date';
     forcePaint = true;
     render(true);
   }
@@ -1670,6 +1696,7 @@ function openTodo() {
         if(!groups[w]) groups[w] = [];
         groups[w].push(o);
       });
+      Object.keys(groups).forEach(function(w){ groups[w] = pinPriority(groups[w]); });
       var keys = Object.keys(groups).sort(function(a,b){
         var ka = groups[a][0] ? weekSort(groups[a][0].dueDate) : '9999';
         var kb = groups[b][0] ? weekSort(groups[b][0].dueDate) : '9999';

@@ -52,6 +52,17 @@ function toggleMoreMenu(e) {
 /** Patch notes shown under ☰ → What's new? (newest first) */
 const PATCH_NOTES = [
   {
+    date: "2026-12-18",
+    title: "To-Do priority & PDF chips",
+    items: [
+      "By week: ★ Priority is its own group at the top, then week sections",
+      "Priority stays on top in every To-Do mode (due / week / manual)",
+      "Custom PDF chips match Ongoing (teal auto · purple custom)",
+      "Highlighted rows keep PDF chips high-contrast so they don’t blend",
+      "Scrap pill on To-Do rows; highlight shows scrap type breakdown",
+    ],
+  },
+  {
     date: "2026-12-17",
     title: "To-Do totals & queue scrap",
     items: [
